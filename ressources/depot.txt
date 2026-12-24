@@ -1,0 +1,3 @@
+# Adresse du projet sur GitHub, sous la forme compte/alize.
+# Tant que cette ligne manque, Alize ne cherche pas de nouvelle version.
+zBlond/alize

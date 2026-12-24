@@ -1,0 +1,3 @@
+- L'élément choisi est maintenant en verre teinté de ta couleur.
+- Les jauges et les repères des graphiques sont plats.
+- La barre de défilement se tient près des cartes.

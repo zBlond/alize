@@ -1,0 +1,37 @@
+# Fabrique Alize.exe à partir du code et le publie, quand une étiquette « v0.7 » est posée.
+name: Publier
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publier:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fabriquer
+        shell: cmd
+        run: call "Fabriquer Alize.cmd" < nul
+
+      - name: Vérifier la version
+        shell: pwsh
+        run: |
+          if (-not (Test-Path Alize.exe)) { throw "Alize.exe n'a pas été fabriqué" }
+          $v = (Get-Item Alize.exe).VersionInfo
+          $ici = [version]::new($v.FileMajorPart, $v.FileMinorPart, $v.FileBuildPart)
+          $voulue = [version]$env:GITHUB_REF_NAME.TrimStart('v')
+          if ($voulue.Build -lt 0) { $voulue = [version]::new($voulue.Major, $voulue.Minor, 0) }
+          if ($ici -ne $voulue) { throw "L'appli est en $ici, l'étiquette dit $voulue" }
+          Get-FileHash Alize.exe -Algorithm SHA256 | Format-List
+
+      - name: Publier
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME Alize.exe --verify-tag --title "Alizé $($env:GITHUB_REF_NAME.TrimStart('v'))" --notes-file NOUVEAUTES.md
