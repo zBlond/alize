@@ -48,7 +48,8 @@ namespace Alize
         private readonly MenuItem[] _menuModes, _menuFrais;
         private readonly Timer _veilleMaj = new Timer { Interval = 45000 };
         private readonly EtatMaj _maj = new EtatMaj();
-        private DateTime _prochaineMaj = DateTime.MinValue;
+        private DateTime _derniereMaj = DateTime.MinValue; // dernière fois que GitHub a répondu
+        private bool _chercheMaj;
 
         private Instantane _dernier = new Instantane();
         private Mode _modeVoulu = Mode.Bios;
@@ -243,6 +244,7 @@ namespace Alize
                 Importer = Importer,
                 Revenir = DemanderRetour,
                 Diagnostic = CopierDiagnostic,
+                ChercherMaintenant = ChercherMaintenant,
                 TypeChange = ChangerType,
                 LangueChange = ChangerLangue,
                 ParJeu = ChoisirParJeu,
@@ -525,12 +527,51 @@ namespace Alize
             _veilleMaj.Interval = 3600000;
             if (_demo) return;
             if (!_maj.Avancement.HasValue) MiseAJour.Nettoyer();
-            if (!MiseAJour.Possible || !_reglages.ChercherMaj || _dernier.EnJeu || DateTime.UtcNow < _prochaineMaj) return;
-            _prochaineMaj = DateTime.UtcNow.AddHours(24);
+            ChercherSiBesoin(false);
+        }
+
+        /// <summary>
+        /// Fenêtre ouverte : tout de suite, au plus une fois par heure. Lancé avec Windows : la minuterie attend 45 secondes,
+        /// le temps que le réseau arrive et que le PC finisse de démarrer, puis une fois par jour.
+        /// </summary>
+        private void ChercherSiBesoin(bool ouverte)
+        {
+            if (_demo || !MiseAJour.Possible || !_reglages.ChercherMaj || _dernier.EnJeu || !MiseAJour.Due(DateTime.UtcNow, _derniereMaj, ouverte)) return;
+            Chercher(null);
+        }
+
+        /// <summary>Demandé dans les réglages : on dit toujours ce qu'on a trouvé.</summary>
+        private void ChercherMaintenant()
+        {
+            _pageReglages.Recherche(true);
+            Chercher((s, joint) =>
+            {
+                _pageReglages.Recherche(false);
+                if (s != null) Ouvrir<PageAccueil>(); // l'annonce et son bouton sont là
+                else _scene.Dire(joint ? Langue.T("Tu as déjà la dernière version.") : Langue.T("GitHub ne répond pas. Vérifie ta connexion et réessaie."));
+            });
+        }
+
+        private Action<Sortie, bool> _suiteMaj;
+
+        private void Chercher(Action<Sortie, bool> suite)
+        {
+            if (suite != null) _suiteMaj = suite; // une recherche est déjà en route : elle répondra aussi au bouton
+            if (_chercheMaj) return;
+            _chercheMaj = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                Sortie s = MiseAJour.Chercher();
-                if (s != null) Sur(() => Annoncer(s));
+                bool joint = _demo;
+                Sortie s = _demo ? null : MiseAJour.Chercher(out joint);
+                Sur(() =>
+                {
+                    _chercheMaj = false;
+                    if (joint) _derniereMaj = DateTime.UtcNow;
+                    if (s != null) Annoncer(s);
+                    Action<Sortie, bool> dire = _suiteMaj;
+                    _suiteMaj = null;
+                    if (dire != null) dire(s, joint);
+                });
             });
         }
 
@@ -1025,6 +1066,7 @@ namespace Alize
             base.OnVisibleChanged(e);
             if (_moteur != null) _moteur.Regarde = Visible;
             if (Visible && !_demo && !_installateur && DemarrageAuto.Connu == null) DemarrageAuto.Demander(null); // la réponse sera prête en ouvrant Réglages
+            if (Visible && IsHandleCreated && _moteur != null) ChercherSiBesoin(true);
         }
 
         // --- près de l'horloge ----------------------------------------------------------

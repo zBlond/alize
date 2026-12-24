@@ -69,6 +69,8 @@ namespace Alize.Essais
             Essai("Mise en page", MiseEnPage.Essayer);
             Essai("Passages d'un onglet à l'autre", Onglets.Essayer);
             Essai("Démarrer avec Windows", Onglets.Demarrage);
+            Essai("Recherche depuis un onglet", Onglets.Recherche);
+            Essai("Annonce sur le premier onglet", Onglets.Annonce);
             if (Systeme.Windows) Essai("Fenêtre en plein écran", EssaiPleinEcran);
             if (args.Contains("--moteur")) Essai("Moteur complet", EssaiMoteur);
             try { Directory.Delete(Dossiers.Donnees, true); } catch { }
@@ -1115,9 +1117,11 @@ namespace Alize.Essais
                 MiseAJour.Depot = "compte/alize";
                 Func<string, string, string, long, string> publier = (v, nom, empreinte, taille) => "{\"url\":\"x\",\"tag_name\":\"" + v + "\",\"draft\":false,\"prerelease\":false,\"body\":\"é\",\"assets\":[{\"name\":\"notes.txt\",\"size\":3},{\"name\":\"" + nom
                     + "\",\"size\":" + taille + ",\"digest\":\"sha256:" + empreinte + "\",\"browser_download_url\":\"" + racine + "compte/alize/releases/download/" + v + "/" + nom + "\"}]}";
-                Verifier("Rien de publié", MiseAJour.Chercher() == null);
+                bool joint;
+                Verifier("Rien de publié", MiseAJour.Chercher(out joint) == null && joint);
                 reponse = publier("v99.1", "Alize.exe", bonne, fichier.Length);
-                Sortie s = MiseAJour.Chercher();
+                Sortie s = MiseAJour.Chercher(out joint);
+                Verifier("GitHub a répondu", joint);
                 Verifier("Une nouvelle version est trouvée", s != null && s.Version == "99.1" && s.Taille == fichier.Length && s.Empreinte == bonne);
                 Verifier("GitHub reçoit seulement le nom de l'appli", agent.Trim() == "User-Agent: Alize/" + Alize.Programme.Version, agent);
                 foreach (string mauvaise in new[] { publier("v0.1", "Alize.exe", bonne, 9), publier("v" + Alize.Programme.Version, "Alize.exe", bonne, 9), publier("v99.1", "autre.exe", bonne, 9), publier("v99.1", "Alize.exe", "abc", 9), publier("v99.1", "Alize.exe", bonne, 900000000),
@@ -1138,6 +1142,13 @@ namespace Alize.Essais
 
                 Verifier("Mauvaise empreinte : refusé et effacé", MiseAJour.Telecharger(new Sortie { Version = "99.1", Adresse = s.Adresse, Taille = s.Taille, Empreinte = new string('0', 64) }, vers, pas.Add) != null && !File.Exists(vers));
                 Verifier("Trop gros : refusé et effacé", MiseAJour.Telecharger(new Sortie { Version = "99.1", Adresse = s.Adresse, Taille = 1000, Empreinte = bonne }, vers, pas.Add) != null && !File.Exists(vers));
+                reponse = publier("v" + Alize.Programme.Version, "Alize.exe", bonne, 9);
+                Verifier("À jour : GitHub a bien répondu", MiseAJour.Chercher(out joint) == null && joint);
+                reponse = "du texte";
+                Verifier("Réponse abîmée : on ne dit pas « à jour »", MiseAJour.Chercher(out joint) == null && !joint);
+                MiseAJour.Api = "http://127.0.0.1:1/repos/";
+                Verifier("Pas d'Internet : on ne dit pas « à jour »", MiseAJour.Chercher(out joint) == null && !joint);
+                MiseAJour.Api = racine + "repos/";
                 coupe = true;
                 Verifier("Connexion coupée : refusé et effacé", MiseAJour.Telecharger(s, vers, pas.Add) != null && !File.Exists(vers));
             }
@@ -1149,6 +1160,11 @@ namespace Alize.Essais
                 MiseAJour.Depot = depot;
             }
 
+            var h0 = new DateTime(2026, 12, 24, 18, 0, 0, DateTimeKind.Utc);
+            Verifier("Première ouverture : on cherche tout de suite", MiseAJour.Due(h0, DateTime.MinValue, true) && MiseAJour.Due(h0, DateTime.MinValue, false));
+            Verifier("Fenêtre rouverte : au plus une fois par heure", !MiseAJour.Due(h0.AddMinutes(59), h0, true) && MiseAJour.Due(h0.AddMinutes(60), h0, true));
+            Verifier("Près de l'horloge : une fois par jour", !MiseAJour.Due(h0.AddHours(23), h0, false) && MiseAJour.Due(h0.AddHours(24), h0, false));
+            Verifier("Horloge du PC reculée : on cherche quand même", MiseAJour.Due(h0.AddDays(-3), h0, true));
             Verifier("Sans dépôt, Alizé ne cherche rien", MiseAJour.Possible || MiseAJour.Chercher() == null);
         }
 

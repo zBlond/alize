@@ -121,6 +121,107 @@ namespace Alize.Essais
             }
         }
 
+        /// <summary>La vraie fenêtre, avec un faux GitHub : à l'ouverture, au bouton, et sans Internet.</summary>
+        public static void Recherche()
+        {
+            string api = MiseAJour.Api, site = MiseAJour.Site, depot = MiseAJour.Depot, reponse = "{}";
+            int demandes = 0;
+            var serveur = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            serveur.Start();
+            string racine = "http://127.0.0.1:" + ((System.Net.IPEndPoint)serveur.LocalEndpoint).Port + "/";
+            new Thread(() =>
+            {
+                try
+                {
+                    while (true)
+                        using (var c = serveur.AcceptTcpClient())
+                        using (var flux = c.GetStream())
+                        {
+                            var o = new byte[4096];
+                            flux.Read(o, 0, o.Length);
+                            Interlocked.Increment(ref demandes);
+                            Thread.Sleep(150);
+                            byte[] corps = System.Text.Encoding.UTF8.GetBytes(reponse);
+                            byte[] tete = System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: " + corps.Length + "\r\nConnection: close\r\n\r\n");
+                            flux.Write(tete, 0, tete.Length);
+                            flux.Write(corps, 0, corps.Length);
+                        }
+                }
+                catch (Exception)
+                {
+                    // le serveur est arrêté
+                }
+            }) { IsBackground = true }.Start();
+
+            Directory.CreateDirectory(Dossiers.Donnees);
+            new Reglages { TypePc = 1, Theme = "classique" }.Enregistrer(Dossiers.Reglages);
+            try
+            {
+                MiseAJour.Api = racine + "repos/";
+                MiseAJour.Site = racine;
+                MiseAJour.Depot = "compte/alize";
+                using (var f = new Fenetre(() => new MaterielSimule(true), true, new string[0], new EcranSimule(), null))
+                {
+                    f.Show();
+                    Laisser(1200);
+                    typeof(Fenetre).GetField("_demo", Prive).SetValue(f, false); // le reste du temps, la démonstration ne va pas sur Internet
+                    var scene = Champ<Scene>(f, "_scene");
+                    MethodInfo ouvrir = typeof(Fenetre).GetMethod("ChercherSiBesoin", Prive), bouton = typeof(Fenetre).GetMethod("ChercherMaintenant", Prive), aller = typeof(Fenetre).GetMethod("Aller", Prive);
+                    Func<string> avis = () => (string)typeof(Scene).GetField("_avis", Prive).GetValue(scene) ?? "";
+                    reponse = "{\"tag_name\":\"v" + Alize.Programme.Version + "\",\"assets\":[]}";
+
+                    ouvrir.Invoke(f, new object[] { true });
+                    Laisser(700);
+                    Programme.Verifier("Fenêtre ouverte : on cherche tout de suite", demandes == 1, demandes.ToString());
+                    ouvrir.Invoke(f, new object[] { true });
+                    Laisser(400);
+                    Programme.Verifier("Rouverte dans l'heure : on ne cherche pas", demandes == 1, demandes.ToString());
+
+                    aller.Invoke(f, new object[] { 3 });
+                    bouton.Invoke(f, null);
+                    bouton.Invoke(f, null);
+                    Laisser(900);
+                    Programme.Verifier("Bouton : une seule demande, et la réponse est dite", demandes == 2 && avis() == Langue.T("Tu as déjà la dernière version."), demandes + " " + avis());
+                    Programme.Verifier("Bouton : on reste dans les réglages", scene.PageOuverte is PageReglages);
+
+                    serveur.Server.Close();
+                    MiseAJour.Api = "http://127.0.0.1:1/repos/";
+                    bouton.Invoke(f, null);
+                    Laisser(1500);
+                    Programme.Verifier("Sans Internet : c'est dit", avis() == Langue.T("GitHub ne répond pas. Vérifie ta connexion et réessaie."), avis());
+                    Champ<Moteur>(f, "_moteur").Arreter();
+                    f.Hide();
+                }
+            }
+            finally
+            {
+                serveur.Stop();
+                MiseAJour.Api = api;
+                MiseAJour.Site = site;
+                MiseAJour.Depot = depot;
+            }
+        }
+
+        /// <summary>Une version plus récente : l'accueil s'ouvre avec le bouton pour l'installer.</summary>
+        public static void Annonce()
+        {
+            new Reglages { TypePc = 1, Theme = "classique" }.Enregistrer(Dossiers.Reglages);
+            using (var f = new Fenetre(() => new MaterielSimule(true), true, new string[0], new EcranSimule(), null))
+            {
+                f.Show();
+                Laisser(1200);
+                typeof(Fenetre).GetMethod("Aller", Prive).Invoke(f, new object[] { 3 });
+                var scene = Champ<Scene>(f, "_scene");
+                var suite = new Action<Sortie, bool>((s, j) => typeof(Fenetre).GetMethod("Ouvrir", Prive).MakeGenericMethod(typeof(PageAccueil)).Invoke(f, null));
+                typeof(Fenetre).GetMethod("Annoncer", Prive).Invoke(f, new object[] { new Sortie { Version = "99.1" } });
+                suite(null, true);
+                Laisser(300);
+                Programme.Verifier("Nouvelle version : l'accueil propose de l'installer", scene.PageOuverte is PageAccueil && scene.PageOuverte.Elements.OfType<Bouton>().Any(b => b.Visible && b.Texte == Langue.T("Mettre à jour")));
+                Champ<Moteur>(f, "_moteur").Arreter();
+                f.Hide();
+            }
+        }
+
         /// <summary>Démarrer avec Windows : l'interface n'attend jamais, et le dernier clic gagne toujours.</summary>
         public static void Demarrage()
         {

@@ -28,7 +28,7 @@ namespace Alize
     }
 
     /// <summary>
-    /// Demande à GitHub s'il existe une version plus récente, une fois par jour, et la télécharge quand on clique.
+    /// Demande à GitHub s'il existe une version plus récente, et la télécharge quand on clique.
     /// Alizé tourne en administrateur : le fichier est donc rangé dans Program Files, où un autre programme ne peut pas
     /// l'échanger, et il n'est lancé que si sa taille, son empreinte et sa version sont celles annoncées.
     /// </summary>
@@ -124,9 +124,25 @@ namespace Alize
             return d;
         }
 
+        /// <summary>
+        /// Faut-il chercher ? Quand on ouvre la fenêtre, au plus une fois par heure ; près de l'horloge, une fois par jour.
+        /// </summary>
+        internal static bool Due(DateTime maintenant, DateTime derniere, bool ouverte)
+        {
+            return maintenant < derniere || maintenant - derniere >= TimeSpan.FromHours(ouverte ? 1 : 24);
+        }
+
         /// <summary>Null s'il n'y a rien de nouveau, ou pas d'Internet.</summary>
         public static Sortie Chercher()
         {
+            bool joint;
+            return Chercher(out joint);
+        }
+
+        /// <param name="joint">Faux si GitHub n'a pas donné de vraie réponse : on ne peut pas dire « tu es à jour ».</param>
+        public static Sortie Chercher(out bool joint)
+        {
+            joint = false;
             if (!Possible) return null;
             try
             {
@@ -134,11 +150,16 @@ namespace Alize
                 d.Accept = "application/vnd.github+json";
                 using (WebResponse r = d.GetResponse())
                 using (Stream s = r.GetResponseStream())
-                    return Lire(s, Programme.Version);
+                {
+                    Sortie trouvee = Lire(s, Programme.Version);
+                    joint = true;
+                    return trouvee;
+                }
             }
             catch (WebException e)
             {
                 var r = e.Response as HttpWebResponse;
+                joint = r != null && r.StatusCode == HttpStatusCode.NotFound;
                 if (r != null && r.StatusCode != HttpStatusCode.NotFound) Journal.Ecrire("Recherche d'une nouvelle version : GitHub répond " + (int)r.StatusCode);
                 return null; // hors ligne ou rien de publié : ce n'est pas un problème
             }

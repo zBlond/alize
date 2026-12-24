@@ -1045,12 +1045,12 @@ namespace Alize
         private readonly Interrupteur _demarrage, _horloge, _alerte, _affichage, _sons, _maj;
         private readonly Reglette _seuil;
         private readonly ChoixCoin _coin;
-        private readonly Bouton _exporter, _importer, _revenir, _diagnostic, _journal, _licences, _capteur, _parJeu;
+        private readonly Bouton _exporter, _importer, _revenir, _diagnostic, _journal, _licences, _chercher, _capteur, _parJeu;
         private Instantane _dernier;
 
         public Action<bool> TypeChange;
         public Action<string> LangueChange;
-        public Action Modifie, ThemeChange, Exporter, Importer, Revenir, Diagnostic, AffichageChange, ParJeu;
+        public Action Modifie, ThemeChange, Exporter, Importer, Revenir, Diagnostic, AffichageChange, ParJeu, ChercherMaintenant;
 
         public bool EstPris { get; private set; }
 
@@ -1175,7 +1175,8 @@ namespace Alize
             {
                 Bulle = Langue.T("Alizé utilise LibreHardwareMonitor, le pilote PawnIO et la police Onest. Il n'envoie aucune donnée sur Internet.")
             });
-            _maj = Ajouter(new Interrupteur(Langue.T("Chercher les nouvelles versions"), Langue.T("Une fois par jour, Alizé demande à GitHub s'il existe une version plus récente. Rien ne s'installe sans ton clic."), v => { _r.ChercherMaj = v; Modifie(); }) { Visible = MiseAJour.Possible || demo });
+            _maj = Ajouter(new Interrupteur(Langue.T("Chercher les nouvelles versions"), Langue.T("À son ouverture, puis une fois par jour, Alizé demande à GitHub s'il existe une version plus récente. Rien ne s'installe sans ton clic."), v => { _r.ChercherMaj = v; Modifie(); }) { Visible = MiseAJour.Possible || demo });
+            _chercher = Ajouter(new Bouton(Langue.T("Chercher maintenant"), Genre.Verre, 34, () => ChercherMaintenant()) { Visible = _maj.Visible });
             _texteCapteur = Ajouter(new Libelle(Langue.T("Capteur de la carte mère"), 15, 500));
             _capteur = Ajouter(new Bouton(Langue.T("Aucun"), Genre.Verre, 34, ChoisirCapteur) { Fleche = true, Bulle = Langue.T("Choisis lequel afficher si la température te paraît bizarre.") });
         }
@@ -1205,6 +1206,13 @@ namespace Alize
             _revenir.Actif = avant != null;
             _revenir.Texte = avant == null ? Langue.T("Pas d'ancienne version") : Langue.F("Revenir à la version {0}", avant);
             if (_dernier != null) Montrer(_dernier);
+        }
+
+        public void Recherche(bool enCours)
+        {
+            _chercher.Texte = enCours ? Langue.T("Recherche…") : Langue.T("Chercher maintenant");
+            _chercher.Actif = !enCours;
+            if (Scene != null && Scene.PageOuverte == this) Scene.Reorganiser();
         }
 
         /// <summary>La réponse de Windows arrive d'un autre fil : on la montre depuis celui de l'interface.</summary>
@@ -1346,7 +1354,8 @@ namespace Alize
             if (_maj.Visible)
             {
                 _maj.Zone = new RectangleF(gx, yi, i, D(36));
-                yi += D(46);
+                _chercher.AGauche(gx, yi + D(42));
+                yi += D(42 + 34 + 16);
             }
 
             _texteCapteur.Zone = new RectangleF(gx, yi, i, D(22));

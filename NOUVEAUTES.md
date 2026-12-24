@@ -1,4 +1,2 @@
-- Mode Perso, réglage « Simple » : une barre pour choisir la vitesse, et la vitesse réelle de chaque ventilo en tours par minute. Au-dessus de 80°, Alizé accélère pour protéger le PC. La courbe est dans « Avancé ».
-- La petite fenêtre reste visible en jeu et laisse passer les clics. Jamais sur Valorant. Le jeu doit être en plein écran fenêtré.
-- Le vrai nom des jeux, écrit en entier.
-- Changer d'onglet : la nouvelle page arrive d'un coup, entière. Avant, un morceau de Réglages pouvait apparaître sur l'Accueil.
+- Alizé cherche les nouvelles versions dès qu'on l'ouvre, au plus une fois par heure. Lancé avec Windows, il attend toujours 45 secondes.
+- Réglages : un bouton « Chercher maintenant ».
