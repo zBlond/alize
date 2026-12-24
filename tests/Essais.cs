@@ -53,6 +53,7 @@ namespace Alize.Essais
             Essai("Bibliothèques incluses", EssaiBibliotheques);
             Essai("Prise et retour des ventilos", EssaiPrise);
             Essai("Courbe par ventilo", EssaiCourbeParVentilo);
+            Essai("Vitesse fixe", EssaiFixe);
             Essai("Historique", EssaiHistorique);
             Essai("Suivi des parties", EssaiParties);
             Essai("Mode jeu et mode nuit", EssaiAutomatisme);
@@ -79,7 +80,7 @@ namespace Alize.Essais
 
         private static void Essai(string nom, Action a)
         {
-            if (SeulementOnglets && !nom.Contains("onglet") && !nom.Contains("Démarrer")) return;
+            if (SeulementOnglets && !nom.Contains("fixe") && !nom.Contains("onglet") && !nom.Contains("Démarrer")) return;
             int avant = _ko;
             Stopwatch s = Stopwatch.StartNew();
             try { a(); }
@@ -582,6 +583,64 @@ namespace Alize.Essais
             r.Ventilos[0].CourbeAPart = true;
             r.Assainir();
             Verifier("Courbe à part absente : on revient à la commune", !r.Ventilos[0].CourbeAPart);
+        }
+
+        private static void EssaiFixe()
+        {
+            for (int f = 30; f <= 100; f += 5)
+                foreach (int mini in new[] { 30, 45, 60 })
+                {
+                    List<PointCourbe> c = Courbes.Fixe(f, mini), propre = Courbes.Assainir(c);
+                    int vise = Math.Max(f, mini);
+                    bool plate = true, monte = true;
+                    float avant = 0;
+                    for (float t = 0; t <= 110; t += 0.5f)
+                    {
+                        float p = Courbes.Interpoler(c, t);
+                        if (t <= Courbes.FinFixe && Math.Abs(p - vise) > 0.01f) plate = false;
+                        if (p < avant - 0.01f) monte = false;
+                        avant = p;
+                    }
+
+                    Verifier("Vitesse fixe " + f + " %, mini " + mini + " : elle ne bouge pas", plate);
+                    Verifier("Vitesse fixe " + f + " %, mini " + mini + " : à fond avant l'urgence", monte && Courbes.Interpoler(c, 88) == 100 && Courbes.Interpoler(c, Courbes.Urgence) == 100);
+                    Verifier("Vitesse fixe " + f + " %, mini " + mini + " : déjà dans les clous", propre.Count == 5 && propre.Zip(c, (a, b) => a.T == b.T && a.P == b.P).All(x => x));
+                }
+
+            var m = new MaterielSimule(false);
+            Reglages r = Prets(m, Mode.Perso);
+            r.Fixe = 50;
+            var pil = new Pilotage(m);
+            Action<float, int> tourner = (cpu, s) =>
+            {
+                m.CpuForce = cpu;
+                for (int i = 0; i < s; i++) { m.Avancer(1); m.Lire(); pil.Tour(r, Mode.Perso, 1); }
+            };
+            foreach (float cpu in new[] { 35f, 55f, 70f, 40f })
+            {
+                tourner(cpu, 60);
+                Verifier("Vitesse fixe : 50 % à " + cpu + "°", Math.Abs((m.Commande(0) ?? 0) - 50) <= 1 && Math.Abs((m.Commande(1) ?? 0) - 50) <= 1, m.Commande(0) + " " + m.Commande(1));
+            }
+
+            tourner(91, 3);
+            Verifier("Vitesse fixe : à fond si ça chauffe trop", m.Commande(0) == 100 && m.Commande(1) == 100, m.Commande(0) + " " + m.Commande(1));
+            tourner(45, 90);
+            r.Ventilos[0].CourbeAPart = true;
+            r.Ventilos[0].Courbe = Courbes.Assainir(null);
+            r.Ventilos[0].Fixe = 75;
+            tourner(45, 60);
+            Verifier("Vitesse fixe : chacun la sienne", Math.Abs((m.Commande(0) ?? 0) - 75) <= 1 && Math.Abs((m.Commande(1) ?? 0) - 50) <= 1, m.Commande(0) + " " + m.Commande(1));
+            Verifier("Vitesse fixe : seulement en Perso", Courbes.Pour(Mode.Silencieux, r) != null && Courbes.Interpoler(Courbes.PourVentilo(Mode.Silencieux, r, r.Ventilos[0]), 30) == 30);
+
+            string f1 = Path.Combine(Dossiers.Donnees, "fixe.json");
+            r.Enregistrer(f1);
+            Reglages l = Reglages.Lire(f1);
+            Verifier("Vitesse fixe : gardée", l.Fixe == 50 && l.Ventilos[0].Fixe == 75 && r.Copie().Fixe == 50 && r.Copie().Ventilos[0].Fixe == 75);
+            File.WriteAllText(f1, "{\"Mode\":4,\"Fixe\":7,\"Ventilos\":[{\"Id\":\"a\",\"Fixe\":900}]}");
+            l = Reglages.Lire(f1);
+            Verifier("Vitesse fixe abîmée : remise dans les clous", l.Fixe == 30 && l.Ventilos[0].Fixe == 100);
+            File.WriteAllText(f1, "{\"Mode\":4}");
+            Verifier("Réglages d'une version d'avant : on suit la courbe", Reglages.Lire(f1).Fixe == 0);
         }
 
         private static void EssaiHistorique()

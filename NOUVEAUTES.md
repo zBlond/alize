@@ -1,2 +1,3 @@
+- Mode Perso : une vitesse fixe, pour tous les ventilos ou pour un seul. Au-dessus de 80°, Alizé accélère quand même pour protéger le PC.
 - Changer d'onglet : la nouvelle page arrive d'un coup, entière. Avant, un morceau de Réglages pouvait apparaître sur l'Accueil.
 - Réglages s'ouvre sans attendre la réponse de Windows.

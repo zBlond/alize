@@ -458,6 +458,7 @@ namespace Alize
                     if (ancien != null)
                     {
                         v.CourbeAPart = ancien.CourbeAPart;
+                        v.Fixe = ancien.Fixe;
                         v.Courbe = ancien.Courbe;
                     }
 
@@ -691,6 +692,8 @@ namespace Alize
             s.AppendLine("Carte graphique : " + _mat.Infos.CarteGraphique);
             s.AppendLine("Autre logiciel de ventilos : " + (Conflits.Chercher() ?? "aucun"));
             s.AppendLine("Mode : " + Francais.NomMode((Mode)_reglages.Mode) + (_raison == Raison.Choisi ? "" : ", remplacé par " + Francais.NomMode(_effectif)));
+            if (_reglages.Fixe > 0 || _reglages.Ventilos.Any(v => v.CourbeAPart && v.Fixe > 0))
+                s.AppendLine("Vitesse fixe en Perso : " + (_reglages.Fixe > 0 ? _reglages.Fixe + " %" : "non") + string.Concat(_reglages.Ventilos.Where(v => v.CourbeAPart && v.Fixe > 0).Select(v => ", " + v.Nom + " " + v.Fixe + " %").ToArray()));
             s.AppendLine("Charge du processeur : " + Nombre(_mat.Details.ChargeCpu) + " %, " + Nombre(_mat.Details.WattsCpu) + " W");
             s.AppendLine("Charge de la carte graphique : " + Nombre(_mat.Details.ChargeGpu) + " %, " + Nombre(_mat.Details.WattsGpu) + " W, mémoire " + Nombre(_mat.Details.MemoireGpu) + " sur " + Nombre(_mat.Details.MemoireGpuTotale) + " Go");
             s.AppendLine();

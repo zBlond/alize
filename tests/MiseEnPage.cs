@@ -103,6 +103,27 @@ namespace Alize.Essais
                             p.Montrer(i);
                             scene.Reorganiser();
                             Controler(p, scene, p.GetType().Name + ", " + etat + ", " + langue + (portable ? " portable" : ""), largeur + " à " + ecran * 100 + " %");
+                            if (!(p is PageVentilos) || portable) continue;
+
+                            // Vitesse fixe : pour tous, puis pour un ventilo, avec ou sans son propre réglage
+                            var viser = typeof(PageVentilos).GetMethod("Viser", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                            for (int cas = 0; cas < 4; cas++)
+                            {
+                                if (cas > 0 && r.Ventilos.Count == 0) break;
+                                r.Fixe = cas == 1 ? 0 : 55;
+                                if (cas > 0)
+                                {
+                                    r.Ventilos[0].CourbeAPart = cas < 3;
+                                    r.Ventilos[0].Courbe = Courbes.Assainir(null);
+                                    r.Ventilos[0].Fixe = cas == 1 ? 100 : 0;
+                                }
+
+                                viser.Invoke(p, new object[] { cas > 0 ? 1 : 0 });
+                                Controler(p, scene, "PageVentilos, vitesse fixe " + cas + ", " + etat + ", " + langue, largeur + " à " + ecran * 100 + " %");
+                            }
+
+                            r.Fixe = 0;
+                            foreach (ReglageVentilo v in r.Ventilos) { v.CourbeAPart = false; v.Courbe = null; v.Fixe = 0; }
                         }
 
                         for (int nj = 0; nj <= 9; nj += 3)

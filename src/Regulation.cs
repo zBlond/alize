@@ -55,21 +55,32 @@ namespace Alize
             new PointCourbe(75, 80), new PointCourbe(85, 100)
         };
 
+        /// <summary>Jusque-là, une vitesse fixe ne bouge pas. Au-dessus, elle monte jusqu'à 100 % avant l'urgence : le PC passe avant le silence.</summary>
+        public const float FinFixe = 80f;
+
+        /// <summary>Vitesse fixe, écrite comme une courbe plate : tout le reste (sécurités, lissage, dessin) marche sans rien savoir de plus.</summary>
+        public static List<PointCourbe> Fixe(int pourcent, int mini)
+        {
+            float p = Borner(Math.Max(pourcent, mini), Plancher, 100);
+            return new List<PointCourbe> { new PointCourbe(35, p), new PointCourbe(50, p), new PointCourbe(65, p), new PointCourbe(FinFixe, p), new PointCourbe(88, 100) };
+        }
+
         public static IList<PointCourbe> Pour(Mode mode, Reglages r)
         {
             switch (mode)
             {
                 case Mode.Silencieux: return Silencieux;
                 case Mode.Performance: return Performance;
-                case Mode.Perso: return r.CourbePerso;
+                case Mode.Perso: return r.Fixe > 0 ? Fixe(r.Fixe, r.VitesseMini) : r.CourbePerso;
                 default: return Equilibre;
             }
         }
 
-        /// <summary>Courbe d'un ventilo précis : en mode Perso, il peut avoir la sienne.</summary>
+        /// <summary>Courbe d'un ventilo précis : en mode Perso, il peut avoir la sienne, ou sa propre vitesse fixe.</summary>
         public static IList<PointCourbe> PourVentilo(Mode mode, Reglages r, ReglageVentilo v)
         {
-            return mode == Mode.Perso && v.CourbeAPart && v.Courbe != null ? v.Courbe : Pour(mode, r);
+            if (mode != Mode.Perso || !v.CourbeAPart || v.Courbe == null) return Pour(mode, r);
+            return v.Fixe > 0 ? Fixe(v.Fixe, r.VitesseMini) : v.Courbe;
         }
 
         public static float Interpoler(IList<PointCourbe> c, float t)

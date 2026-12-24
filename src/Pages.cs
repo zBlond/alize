@@ -315,7 +315,7 @@ namespace Alize
                 case Mode.Silencieux: return Langue.T("Le moins de bruit possible. Ça accélère seulement si ça chauffe.");
                 case Mode.Equilibre: return Langue.T("Un bon compromis entre le bruit et la fraîcheur.");
                 case Mode.Performance: return Langue.T("Les ventilos vont plus vite pour rester au frais en jeu.");
-                case Mode.Perso: return Langue.T("Les ventilos suivent ta courbe.");
+                case Mode.Perso: return Langue.T("Les ventilos suivent ton réglage.");
                 default: return Langue.T("La carte mère choisit la vitesse. Alizé regarde sans rien toucher.");
             }
         }
@@ -434,6 +434,9 @@ namespace Alize
         private readonly Bouton _cibleListe; // remplace les segments quand il y a trop de ventilos
         private int _choisi;                 // 0 : tous, sinon le rang du ventilo
         private readonly Interrupteur _aPart;
+        private readonly Segments _facon;    // courbe ou vitesse fixe
+        private readonly Reglette _fixe;
+        private int _derniereFixe = 50;      // retrouvée quand on repasse de la courbe à la vitesse fixe
         private readonly EditeurCourbe _editeur;
         private readonly Bouton _utiliser, _depart;
         private readonly Libelle _titreAuto, _texteDe, _texteA;
@@ -461,14 +464,19 @@ namespace Alize
             _enteteGere = Ajouter(Libelle.Second(Langue.T("Réglé par Alizé"), 13));
             _enteteGere.Horizontal = StringAlignment.Far;
 
-            _titreCourbe = Ajouter(Libelle.Titre(Langue.T("Courbe perso")));
+            _titreCourbe = Ajouter(Libelle.Titre(Langue.T("Mode Perso")));
             _cible = Ajouter(new Segments(Langue.T("Tous")));
             _cible.Change = Viser;
             _cibleListe = Ajouter(new Bouton(Langue.T("Tous"), Genre.Verre, 34, () => Scene.OuvrirChoix(_cibleListe, NomsCibles(), _choisi, Viser)) { Fleche = true });
             _editeur = Ajouter(new EditeurCourbe());
             _editeur.Bulle = null;
             _editeur.Change = CourbeModifiee;
-            _aPart = Ajouter(new Interrupteur(Langue.T("Sa propre courbe"), Langue.T("Sans ça, ce ventilo suit la même courbe que les autres."), AnnulerOuCreerCourbe));
+            _aPart = Ajouter(new Interrupteur(Langue.T("Son propre réglage"), Langue.T("Sans ça, ce ventilo suit le même réglage que les autres."), AnnulerOuCreerCourbe));
+            string protege = Langue.F("Au-dessus de {0}°, Alizé accélère quand même pour protéger le PC.", (int)Courbes.FinFixe);
+            _facon = Ajouter(new Segments(Langue.T("Courbe"), Langue.T("Vitesse fixe")));
+            _facon.Bulle = Langue.T("Avec une courbe, la vitesse suit la température. Fixe, elle ne bouge pas.");
+            _facon.Change = i => Fixer(i == 1 ? _derniereFixe : 0);
+            _fixe = Ajouter(new Reglette(Langue.T("Vitesse"), (int)Courbes.Plancher, 100, 5, Langue.T(" %"), protege, Fixer));
             _utiliser = Ajouter(new Bouton(Langue.T("Utiliser ma courbe"), Genre.Vif, 34, () => UtiliserPerso()));
             _depart = Ajouter(new Bouton(Langue.T("Remettre la courbe de départ"), Genre.Verre, 34, () => CourbeModifiee(Courbes.Assainir(null))));
 
@@ -483,7 +491,7 @@ namespace Alize
             _texteA = Ajouter(Libelle.Second(Langue.T("à")));
             _texteA.Couleur = _texteDe.Couleur;
             _fin = Ajouter(new Bouton("", Genre.Verre, 34, () => ChoisirHeure(_fin, _r.NuitFin, h => _r.NuitFin = h)) { Fleche = true });
-            _mini = Ajouter(new Reglette(Langue.T("Vitesse minimale"), (int)Courbes.Plancher, 60, 5, Langue.T(" %"), Langue.T("Aucun mode ne descend en dessous. Sous 30 %, un ventilo peut caler."), v => { _r.VitesseMini = v; Modifie(); }));
+            _mini = Ajouter(new Reglette(Langue.T("Vitesse minimale"), (int)Courbes.Plancher, 60, 5, Langue.T(" %"), Langue.T("Aucun mode ne descend en dessous. Sous 30 %, un ventilo peut caler."), v => { _r.VitesseMini = v; Modifie(); MontrerFacon(); }));
         }
 
         public override void Ouvrir()
@@ -614,12 +622,51 @@ namespace Alize
             bool aPart = v != null && v.CourbeAPart && v.Courbe != null;
             _aPart.Visible = v != null;
             _aPart.Poser(aPart);
-            _editeur.Actif = v == null || aPart;
-            _editeur.Points = aPart ? v.Courbe : _r.CourbePerso;
-            _depart.Actif = _editeur.Actif;
-            _utiliser.Actif = _mode != Mode.Perso && _r.Ventilos.Any(x => x.Repond);
-            _utiliser.Texte = _mode == Mode.Perso ? Langue.T("Courbe utilisée") : Langue.T("Utiliser ma courbe");
+            MontrerFacon();
             if (Scene != null) Scene.Reorganiser();
+        }
+
+        /// <summary>Vitesse fixe du ventilo visé, ou de tous. Zéro : il suit une courbe.</summary>
+        private int FixeVisee
+        {
+            get
+            {
+                ReglageVentilo v = Cible;
+                return v != null && v.CourbeAPart && v.Courbe != null ? v.Fixe : _r.Fixe;
+            }
+        }
+
+        private void MontrerFacon()
+        {
+            ReglageVentilo v = Cible;
+            bool aPart = v != null && v.CourbeAPart && v.Courbe != null, libre = v == null || aPart;
+            int fixe = FixeVisee;
+            if (fixe > 0) _derniereFixe = fixe;
+            _facon.Choisi = fixe > 0 ? 1 : 0;
+            _facon.Actif = _fixe.Actif = _depart.Actif = libre;
+            _fixe.Visible = fixe > 0;
+            _depart.Visible = fixe <= 0;
+            if (fixe > 0) _fixe.Nombre = Math.Max(fixe, _r.VitesseMini);
+            _editeur.Actif = libre && fixe <= 0;
+            _editeur.Points = fixe > 0 ? Courbes.Fixe(fixe, _r.VitesseMini) : aPart ? v.Courbe : _r.CourbePerso;
+            _utiliser.Actif = _mode != Mode.Perso && _r.Ventilos.Any(x => x.Repond);
+            _utiliser.Texte = fixe > 0
+                ? _mode == Mode.Perso ? Langue.T("Vitesse utilisée") : Langue.T("Utiliser cette vitesse")
+                : _mode == Mode.Perso ? Langue.T("Courbe utilisée") : Langue.T("Utiliser ma courbe");
+        }
+
+        private void Fixer(int pourcent)
+        {
+            // La vitesse minimale passe avant : on ne montre pas un nombre qui ne serait pas appliqué.
+            if (pourcent > 0) pourcent = Math.Max(pourcent, _r.VitesseMini);
+            bool change = pourcent > 0 != FixeVisee > 0;
+            ReglageVentilo v = Cible;
+            if (v == null) _r.Fixe = pourcent;
+            else if (v.CourbeAPart && v.Courbe != null) v.Fixe = pourcent;
+            else return;
+            Modifie();
+            MontrerFacon();
+            if (change && Scene != null) Scene.Reorganiser();
         }
 
         private void AnnulerOuCreerCourbe(bool oui)
@@ -627,11 +674,15 @@ namespace Alize
             ReglageVentilo v = Cible;
             if (v == null) return;
             v.CourbeAPart = oui;
-            if (oui && v.Courbe == null) v.Courbe = _r.CourbePerso.Select(p => new PointCourbe(p.T, p.P)).ToList();
+            if (oui && v.Courbe == null)
+            {
+                v.Courbe = _r.CourbePerso.Select(p => new PointCourbe(p.T, p.P)).ToList();
+                v.Fixe = _r.Fixe;
+            }
+
             Modifie();
-            ReglageVentilo w = Cible;
-            _editeur.Actif = _depart.Actif = oui;
-            _editeur.Points = oui ? w.Courbe : _r.CourbePerso;
+            MontrerFacon();
+            if (Scene != null) Scene.Reorganiser();
         }
 
         private void CourbeModifiee(List<PointCourbe> c)
@@ -648,8 +699,7 @@ namespace Alize
             if (_mode != i.Mode)
             {
                 _mode = i.Mode;
-                _utiliser.Actif = _mode != Mode.Perso && _r.Ventilos.Any(x => x.Repond);
-                _utiliser.Texte = _mode == Mode.Perso ? Langue.T("Courbe utilisée") : Langue.T("Utiliser ma courbe");
+                MontrerFacon();
                 if (Scene != null && Scene.PageOuverte == this) Scene.Reorganiser();
             }
 
@@ -721,17 +771,25 @@ namespace Alize
             _cibleListe.Zone = new RectangleF(x + lc - D(Cote) - ll, y + D(HautCarte - 1), ll, D(34));
             float ligneAPart = _aPart.Visible ? D(38) : 0;
             _aPart.Zone = new RectangleF(x + D(Cote), y + D(HautCarte + Titre + 6), lc - 2 * D(Cote), D(34));
-            _editeur.Zone = new RectangleF(x + D(Cote) - D(4), y + D(HautCarte + Titre + 10) + ligneAPart, lc - 2 * D(Cote) + D(4), D(256));
+
+            // Courbe ou vitesse fixe, et la vitesse à côté s'il y a la place. Le graphique cède la hauteur : la carte ne grandit pas.
+            float yf = y + D(HautCarte + Titre + 8) + ligneAPart, lf = _facon.LargeurIdeale(30), place = lc - 2 * D(Cote) - lf - D(24);
+            bool acote = place >= D(180);
+            float ligneFacon = acote ? D(54) : _fixe.Visible ? D(44 + 58) : D(44); // à côté : rien ne bouge en passant de l'un à l'autre
+            _facon.Zone = new RectangleF(x + D(Cote), yf + (acote ? D(5) : 0), lf, D(34));
+            _fixe.Zone = acote ? new RectangleF(x + lc - D(Cote) - place, yf - D(3), place, D(54)) : new RectangleF(x + D(Cote), yf + D(44), lc - 2 * D(Cote), D(54));
+            float hg = D(256 + 44) - ligneFacon;
+            _editeur.Zone = new RectangleF(x + D(Cote) - D(4), y + D(HautCarte + Titre + 10) + ligneAPart + ligneFacon, lc - 2 * D(Cote) + D(4), hg);
             float yb = _editeur.Zone.Bottom + D(14);
             float suite = _utiliser.AGauche(x + D(Cote), yb + D(3));
-            if (suite + D(10) + _depart.Largeur <= x + lc - D(Cote)) _depart.AGauche(suite + D(10), yb + D(3));
+            if (!_depart.Visible || suite + D(10) + _depart.Largeur <= x + lc - D(Cote)) _depart.AGauche(suite + D(10), yb + D(3));
             else
             {
                 _depart.AGauche(x + D(Cote), yb + D(48));
                 hc += D(46);
             }
 
-            hc += ligneAPart;
+            hc += ligneAPart + D(44);
 
             float ya = etroit ? y + hc + D(Ecart) : y, xa = etroit ? x : x + lc + D(Ecart);
             float ix = xa + D(Cote), il = la - 2 * D(Cote);

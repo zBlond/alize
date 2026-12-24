@@ -110,6 +110,7 @@ namespace Alize
         [DataMember] public float ToursMax;
         [DataMember] public bool CourbeAPart;
         [DataMember] public List<PointCourbe> Courbe;
+        [DataMember] public int Fixe; // en %, à la place de sa courbe ; 0 : il suit sa courbe
 
         [OnDeserializing]
         private void AvantLecture(StreamingContext c)
@@ -160,6 +161,7 @@ namespace Alize
         [DataMember] public string CapteurCarteMere = "";
         [DataMember] public string CarteVerifiee = "";
         [DataMember] public List<PointCourbe> CourbePerso;
+        [DataMember] public int Fixe;               // mode Perso : vitesse fixe en %, ou 0 pour suivre la courbe
         [DataMember] public List<ReglageVentilo> Ventilos;
 
         [OnDeserializing]
@@ -252,6 +254,7 @@ namespace Alize
             if (CapteurCarteMere == null) CapteurCarteMere = "";
             if (CarteVerifiee == null) CarteVerifiee = "";
             CourbePerso = Courbes.Assainir(CourbePerso);
+            Fixe = Fixe <= 0 ? 0 : Borner(Fixe, (int)Courbes.Plancher, 100);
             Ventilos = (Ventilos ?? new List<ReglageVentilo>())
                 .Where(v => v != null && !string.IsNullOrEmpty(v.Id))
                 .GroupBy(v => v.Id).Select(g => g.First()).ToList();
@@ -261,6 +264,7 @@ namespace Alize
                 if (float.IsNaN(v.ToursMax) || v.ToursMax < 0 || v.ToursMax > 20000) v.ToursMax = 0;
                 if (v.Courbe != null) v.Courbe = Courbes.Assainir(v.Courbe);
                 if (v.Courbe == null) v.CourbeAPart = false;
+                v.Fixe = v.Fixe <= 0 ? 0 : Borner(v.Fixe, (int)Courbes.Plancher, 100);
                 v.Nom = (v.Nom ?? "").Trim();
                 if (v.Nom.Length > 30) v.Nom = v.Nom.Substring(0, 30);
             }
@@ -335,6 +339,7 @@ namespace Alize
             AffichageJeu = autre.AffichageJeu;
             CoinAffichage = autre.CoinAffichage;
             CourbePerso = autre.CourbePerso.Select(p => new PointCourbe(p.T, p.P)).ToList();
+            Fixe = autre.Fixe;
             if (autre.CarteVerifiee.Length > 0 && autre.CarteVerifiee == carteDici)
             {
                 CarteVerifiee = autre.CarteVerifiee;
