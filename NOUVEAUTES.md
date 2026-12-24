@@ -1,3 +1,3 @@
-- Mode Perso : une vitesse fixe, pour tous les ventilos ou pour un seul. Au-dessus de 80°, Alizé accélère quand même pour protéger le PC.
+- Mode Perso, réglage « Simple » : une barre pour choisir la vitesse, et la vitesse réelle de chaque ventilo en tours par minute. Au-dessus de 80°, Alizé accélère pour protéger le PC. La courbe est dans « Avancé ».
 - Changer d'onglet : la nouvelle page arrive d'un coup, entière. Avant, un morceau de Réglages pouvait apparaître sur l'Accueil.
 - Réglages s'ouvre sans attendre la réponse de Windows.

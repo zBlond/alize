@@ -161,7 +161,7 @@ namespace Alize
         [DataMember] public string CapteurCarteMere = "";
         [DataMember] public string CarteVerifiee = "";
         [DataMember] public List<PointCourbe> CourbePerso;
-        [DataMember] public int Fixe;               // mode Perso : vitesse fixe en %, ou 0 pour suivre la courbe
+        [DataMember] public int Fixe = 50;          // mode Perso : vitesse fixe en % (simple), ou 0 pour suivre la courbe (avancé)
         [DataMember] public List<ReglageVentilo> Ventilos;
 
         [OnDeserializing]
@@ -187,6 +187,7 @@ namespace Alize
             CapteurCarteMere = "";
             CarteVerifiee = "";
             CodeLangue = "";
+            Fixe = 0; // fichier d'avant la 0.6.4 : il suivait une courbe, on la garde
         }
 
         /// <summary>Sur un portable, le fabricant règle les ventilos : Alizé n'y touche jamais.</summary>

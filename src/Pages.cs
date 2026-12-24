@@ -434,9 +434,11 @@ namespace Alize
         private readonly Bouton _cibleListe; // remplace les segments quand il y a trop de ventilos
         private int _choisi;                 // 0 : tous, sinon le rang du ventilo
         private readonly Interrupteur _aPart;
-        private readonly Segments _facon;    // courbe ou vitesse fixe
+        private readonly Segments _facon;    // simple : une vitesse ; avancé : une courbe
         private readonly Reglette _fixe;
-        private int _derniereFixe = 50;      // retrouvée quand on repasse de la courbe à la vitesse fixe
+        private readonly Libelle _note;
+        private readonly ListeVentilos _vitesses; // ce que donne le réglage simple, en tours par minute
+        private int _derniereFixe = 50;      // retrouvée quand on repasse de avancé à simple
         private readonly EditeurCourbe _editeur;
         private readonly Bouton _utiliser, _depart;
         private readonly Libelle _titreAuto, _texteDe, _texteA;
@@ -472,11 +474,13 @@ namespace Alize
             _editeur.Bulle = null;
             _editeur.Change = CourbeModifiee;
             _aPart = Ajouter(new Interrupteur(Langue.T("Son propre réglage"), Langue.T("Sans ça, ce ventilo suit le même réglage que les autres."), AnnulerOuCreerCourbe));
-            string protege = Langue.F("Au-dessus de {0}°, Alizé accélère quand même pour protéger le PC.", (int)Courbes.FinFixe);
-            _facon = Ajouter(new Segments(Langue.T("Courbe"), Langue.T("Vitesse fixe")));
-            _facon.Bulle = Langue.T("Avec une courbe, la vitesse suit la température. Fixe, elle ne bouge pas.");
-            _facon.Change = i => Fixer(i == 1 ? _derniereFixe : 0);
-            _fixe = Ajouter(new Reglette(Langue.T("Vitesse"), (int)Courbes.Plancher, 100, 5, Langue.T(" %"), protege, Fixer));
+            _facon = Ajouter(new Segments(Langue.T("Simple"), Langue.T("Avancé")));
+            _facon.Bulle = Langue.T("Simple : une seule vitesse. Avancé : une courbe qui suit la température.");
+            _facon.Change = i => Fixer(i == 0 ? _derniereFixe : 0);
+            _fixe = Ajouter(new Reglette(Langue.T("Vitesse"), (int)Courbes.Plancher, 100, 5, Langue.T(" %"), Langue.T("Sous 30 %, un ventilo peut caler : Alizé ne descend pas plus bas."), Fixer));
+            _note = Ajouter(Libelle.Second(Langue.F("Toujours la même vitesse. Au-dessus de {0}°, Alizé accélère pour protéger le PC.", (int)Courbes.FinFixe), 13));
+            _note.Lignes = true;
+            _vitesses = Ajouter(new ListeVentilos());
             _utiliser = Ajouter(new Bouton(Langue.T("Utiliser ma courbe"), Genre.Vif, 34, () => UtiliserPerso()));
             _depart = Ajouter(new Bouton(Langue.T("Remettre la courbe de départ"), Genre.Verre, 34, () => CourbeModifiee(Courbes.Assainir(null))));
 
@@ -491,7 +495,7 @@ namespace Alize
             _texteA = Ajouter(Libelle.Second(Langue.T("à")));
             _texteA.Couleur = _texteDe.Couleur;
             _fin = Ajouter(new Bouton("", Genre.Verre, 34, () => ChoisirHeure(_fin, _r.NuitFin, h => _r.NuitFin = h)) { Fleche = true });
-            _mini = Ajouter(new Reglette(Langue.T("Vitesse minimale"), (int)Courbes.Plancher, 60, 5, Langue.T(" %"), Langue.T("Aucun mode ne descend en dessous. Sous 30 %, un ventilo peut caler."), v => { _r.VitesseMini = v; Modifie(); MontrerFacon(); }));
+            _mini = Ajouter(new Reglette(Langue.T("Vitesse minimale"), (int)Courbes.Plancher, 60, 5, Langue.T(" %"), Langue.T("Les modes automatiques et la courbe ne descendent pas en dessous."), v => { _r.VitesseMini = v; Modifie(); }));
         }
 
         public override void Ouvrir()
@@ -642,13 +646,13 @@ namespace Alize
             bool aPart = v != null && v.CourbeAPart && v.Courbe != null, libre = v == null || aPart;
             int fixe = FixeVisee;
             if (fixe > 0) _derniereFixe = fixe;
-            _facon.Choisi = fixe > 0 ? 1 : 0;
+            _facon.Choisi = fixe > 0 ? 0 : 1;
             _facon.Actif = _fixe.Actif = _depart.Actif = libre;
-            _fixe.Visible = fixe > 0;
-            _depart.Visible = fixe <= 0;
-            if (fixe > 0) _fixe.Nombre = Math.Max(fixe, _r.VitesseMini);
-            _editeur.Actif = libre && fixe <= 0;
-            _editeur.Points = fixe > 0 ? Courbes.Fixe(fixe, _r.VitesseMini) : aPart ? v.Courbe : _r.CourbePerso;
+            _fixe.Visible = _note.Visible = _vitesses.Visible = fixe > 0;
+            _depart.Visible = _editeur.Visible = fixe <= 0;
+            if (fixe > 0) _fixe.Nombre = fixe;
+            _editeur.Actif = libre;
+            _editeur.Points = aPart ? v.Courbe : _r.CourbePerso;
             _utiliser.Actif = _mode != Mode.Perso && _r.Ventilos.Any(x => x.Repond);
             _utiliser.Texte = fixe > 0
                 ? _mode == Mode.Perso ? Langue.T("Vitesse utilisée") : Langue.T("Utiliser cette vitesse")
@@ -657,8 +661,6 @@ namespace Alize
 
         private void Fixer(int pourcent)
         {
-            // La vitesse minimale passe avant : on ne montre pas un nombre qui ne serait pas appliqué.
-            if (pourcent > 0) pourcent = Math.Max(pourcent, _r.VitesseMini);
             bool change = pourcent > 0 != FixeVisee > 0;
             ReglageVentilo v = Cible;
             if (v == null) _r.Fixe = pourcent;
@@ -696,7 +698,9 @@ namespace Alize
 
         public override void Montrer(Instantane i)
         {
-            if (_mode != i.Mode)
+            int avant = _vitesses.Nombre;
+            _vitesses.Montrer(i.Ventilos.Where(k => k.Etat != EtatVentilo.Carte && _r.Ventilos.Any(m => m.Id == k.Id && m.Repond)).ToList());
+            if (_mode != i.Mode || avant != _vitesses.Nombre)
             {
                 _mode = i.Mode;
                 MontrerFacon();
@@ -772,15 +776,16 @@ namespace Alize
             float ligneAPart = _aPart.Visible ? D(38) : 0;
             _aPart.Zone = new RectangleF(x + D(Cote), y + D(HautCarte + Titre + 6), lc - 2 * D(Cote), D(34));
 
-            // Courbe ou vitesse fixe, et la vitesse à côté s'il y a la place. Le graphique cède la hauteur : la carte ne grandit pas.
-            float yf = y + D(HautCarte + Titre + 8) + ligneAPart, lf = _facon.LargeurIdeale(30), place = lc - 2 * D(Cote) - lf - D(24);
-            bool acote = place >= D(180);
-            float ligneFacon = acote ? D(54) : _fixe.Visible ? D(44 + 58) : D(44); // à côté : rien ne bouge en passant de l'un à l'autre
-            _facon.Zone = new RectangleF(x + D(Cote), yf + (acote ? D(5) : 0), lf, D(34));
-            _fixe.Zone = acote ? new RectangleF(x + lc - D(Cote) - place, yf - D(3), place, D(54)) : new RectangleF(x + D(Cote), yf + D(44), lc - 2 * D(Cote), D(54));
-            float hg = D(256 + 44) - ligneFacon;
-            _editeur.Zone = new RectangleF(x + D(Cote) - D(4), y + D(HautCarte + Titre + 10) + ligneAPart + ligneFacon, lc - 2 * D(Cote) + D(4), hg);
-            float yb = _editeur.Zone.Bottom + D(14);
+            float yf = y + D(HautCarte + Titre + 8) + ligneAPart, li = lc - 2 * D(Cote);
+            _facon.Zone = new RectangleF(x + D(Cote), yf, _facon.LargeurIdeale(30), D(34));
+
+            // Avancé : le graphique. Simple : une barre, et la vitesse réelle de chaque ventilo dessous.
+            _editeur.Zone = new RectangleF(x + D(Cote) - D(4), yf + D(46), li + D(4), D(256));
+            _fixe.Zone = new RectangleF(x + D(Cote), yf + D(52), li, D(54));
+            _note.Zone = new RectangleF(x + D(Cote), yf + D(112), li, _note.HauteurPour(li) + D(2));
+            _vitesses.Zone = new RectangleF(x + D(Cote), _note.Zone.Bottom + D(12), li, _vitesses.Nombre * D(ListeVentilos.Ligne));
+            float yb = (_fixe.Visible ? _vitesses.Zone.Bottom : _editeur.Zone.Bottom) + D(14);
+            hc = yb - y + D(40) + D(16);
             float suite = _utiliser.AGauche(x + D(Cote), yb + D(3));
             if (!_depart.Visible || suite + D(10) + _depart.Largeur <= x + lc - D(Cote)) _depart.AGauche(suite + D(10), yb + D(3));
             else
@@ -789,7 +794,6 @@ namespace Alize
                 hc += D(46);
             }
 
-            hc += ligneAPart + D(44);
 
             float ya = etroit ? y + hc + D(Ecart) : y, xa = etroit ? x : x + lc + D(Ecart);
             float ix = xa + D(Cote), il = la - 2 * D(Cote);

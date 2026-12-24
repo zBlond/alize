@@ -59,9 +59,9 @@ namespace Alize
         public const float FinFixe = 80f;
 
         /// <summary>Vitesse fixe, écrite comme une courbe plate : tout le reste (sécurités, lissage, dessin) marche sans rien savoir de plus.</summary>
-        public static List<PointCourbe> Fixe(int pourcent, int mini)
+        public static List<PointCourbe> Fixe(int pourcent)
         {
-            float p = Borner(Math.Max(pourcent, mini), Plancher, 100);
+            float p = Borner(pourcent, Plancher, 100);
             return new List<PointCourbe> { new PointCourbe(35, p), new PointCourbe(50, p), new PointCourbe(65, p), new PointCourbe(FinFixe, p), new PointCourbe(88, 100) };
         }
 
@@ -71,7 +71,7 @@ namespace Alize
             {
                 case Mode.Silencieux: return Silencieux;
                 case Mode.Performance: return Performance;
-                case Mode.Perso: return r.Fixe > 0 ? Fixe(r.Fixe, r.VitesseMini) : r.CourbePerso;
+                case Mode.Perso: return r.Fixe > 0 ? Fixe(r.Fixe) : r.CourbePerso;
                 default: return Equilibre;
             }
         }
@@ -80,7 +80,14 @@ namespace Alize
         public static IList<PointCourbe> PourVentilo(Mode mode, Reglages r, ReglageVentilo v)
         {
             if (mode != Mode.Perso || !v.CourbeAPart || v.Courbe == null) return Pour(mode, r);
-            return v.Fixe > 0 ? Fixe(v.Fixe, r.VitesseMini) : v.Courbe;
+            return v.Fixe > 0 ? Fixe(v.Fixe) : v.Courbe;
+        }
+
+        /// <summary>En dessous, on ne descend pas. Une vitesse fixe est un choix précis : la vitesse minimale ne la remonte pas.</summary>
+        public static float Mini(Mode mode, Reglages r, ReglageVentilo v)
+        {
+            bool fixe = mode == Mode.Perso && (v.CourbeAPart && v.Courbe != null ? v.Fixe : r.Fixe) > 0;
+            return fixe ? Plancher : r.VitesseMini;
         }
 
         public static float Interpoler(IList<PointCourbe> c, float t)
@@ -463,7 +470,7 @@ namespace Alize
 
                 Regulateur reg;
                 if (!_regulateurs.TryGetValue(v.Id, out reg)) _regulateurs[v.Id] = reg = new Regulateur();
-                float commande = reg.Suivant(temperature, courbe, r.VitesseMini, dt);
+                float commande = reg.Suivant(temperature, courbe, Courbes.Mini(mode, r, v), dt);
                 if (cpu.Value >= Courbes.Urgence) commande = 100f;
 
                 // Un ventilo réglé qui ne tourne plus : on le relance à fond et on prévient.

@@ -588,28 +588,30 @@ namespace Alize.Essais
         private static void EssaiFixe()
         {
             for (int f = 30; f <= 100; f += 5)
-                foreach (int mini in new[] { 30, 45, 60 })
+            {
+                List<PointCourbe> c = Courbes.Fixe(f), propre = Courbes.Assainir(c);
+                bool plate = true, monte = true;
+                float avant = 0;
+                for (float t = 0; t <= 110; t += 0.5f)
                 {
-                    List<PointCourbe> c = Courbes.Fixe(f, mini), propre = Courbes.Assainir(c);
-                    int vise = Math.Max(f, mini);
-                    bool plate = true, monte = true;
-                    float avant = 0;
-                    for (float t = 0; t <= 110; t += 0.5f)
-                    {
-                        float p = Courbes.Interpoler(c, t);
-                        if (t <= Courbes.FinFixe && Math.Abs(p - vise) > 0.01f) plate = false;
-                        if (p < avant - 0.01f) monte = false;
-                        avant = p;
-                    }
-
-                    Verifier("Vitesse fixe " + f + " %, mini " + mini + " : elle ne bouge pas", plate);
-                    Verifier("Vitesse fixe " + f + " %, mini " + mini + " : à fond avant l'urgence", monte && Courbes.Interpoler(c, 88) == 100 && Courbes.Interpoler(c, Courbes.Urgence) == 100);
-                    Verifier("Vitesse fixe " + f + " %, mini " + mini + " : déjà dans les clous", propre.Count == 5 && propre.Zip(c, (a, b) => a.T == b.T && a.P == b.P).All(x => x));
+                    float p = Courbes.Interpoler(c, t);
+                    if (t <= Courbes.FinFixe && Math.Abs(p - f) > 0.01f) plate = false;
+                    if (p < avant - 0.01f) monte = false;
+                    avant = p;
                 }
+
+                Verifier("Vitesse fixe " + f + " % : elle ne bouge pas", plate);
+                Verifier("Vitesse fixe " + f + " % : à fond avant l'urgence", monte && Courbes.Interpoler(c, 88) == 100 && Courbes.Interpoler(c, Courbes.Urgence) == 100);
+                Verifier("Vitesse fixe " + f + " % : déjà dans les clous", propre.Count == 5 && propre.Zip(c, (x, y) => x.T == y.T && x.P == y.P).All(x => x));
+            }
+
+            Verifier("Vitesse fixe : jamais sous 30 %", Courbes.Interpoler(Courbes.Fixe(0), 40) == 30 && Courbes.Interpoler(Courbes.Fixe(-5), 40) == 30);
+            Verifier("Première installation : réglage simple", new Reglages().Fixe == 50);
 
             var m = new MaterielSimule(false);
             Reglages r = Prets(m, Mode.Perso);
             r.Fixe = 50;
+            r.VitesseMini = 60; // elle vaut pour les courbes, pas pour une vitesse choisie
             var pil = new Pilotage(m);
             Action<float, int> tourner = (cpu, s) =>
             {
