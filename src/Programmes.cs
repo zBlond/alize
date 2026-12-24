@@ -99,6 +99,9 @@ namespace Alize
             { "msedge", "Edge" }, { "msedgewebview2", "Edge" }, { "chrome", "Chrome" }, { "firefox", "Firefox" }, { "brave", "Brave" }, { "opera", "Opera" },
             { "steam", "Steam" }, { "steamwebhelper", "Steam" }, { "EpicGamesLauncher", "Epic Games" }, { "EpicWebHelper", "Epic Games" },
             { "wallpaper32", "Wallpaper Engine" }, { "wallpaper64", "Wallpaper Engine" }, { "webwallpaper32", "Wallpaper Engine" }, { "webwallpaper64", "Wallpaper Engine" },
+            { "SevenDeadlySins_Origin", "Seven Deadly Sins" }, { "SevenDeadlySins", "Seven Deadly Sins" }, { "Client-Win64-Shipping", "Wuthering Waves" }, { "Wuthering Waves", "Wuthering Waves" },
+            { "GenshinImpact", "Genshin Impact" }, { "StarRail", "Honkai Star Rail" }, { "ZenlessZoneZero", "Zenless Zone Zero" }, { "FortniteClient", "Fortnite" }, { "RocketLeague", "Rocket League" },
+            { "cs2", "Counter-Strike 2" }, { "r5apex", "Apex Legends" }, { "r5apex_dx12", "Apex Legends" }, { "GTA5", "GTA V" }, { "GTA5_Enhanced", "GTA V" }, { "Minecraft.Windows", "Minecraft" },
             { "RobloxPlayerBeta", "Roblox" }, { "javaw", "Java" }, { "Code", "Visual Studio Code" }, { "obs64", "OBS" }, { "Alize", "Alizé" },
             { "NVIDIA Overlay", "NVIDIA" }, { "nvcontainer", "NVIDIA" }, { "NVDisplay.Container", "NVIDIA" }, { "NVIDIA App", "NVIDIA" }
         };
@@ -117,8 +120,45 @@ namespace Alize
                 }
 
             if (Connus.TryGetValue(programme, out n)) return n;
-            if (programme.Length > 18) programme = programme.Substring(0, 17) + "…";
-            return char.ToUpper(programme[0]) + programme.Substring(1);
+            programme = char.ToUpper(programme[0]) + programme.Substring(1);
+            return programme.Length > 18 ? Raccourcir(Separer(programme), 20) : programme;
+        }
+
+        /// <summary>« MonGrandJeu_Suite » devient « Mon Grand Jeu Suite ». Seulement pour les longs noms : « YouTube » doit rester « YouTube ».</summary>
+        public static string Separer(string nom)
+        {
+            var s = new System.Text.StringBuilder();
+            for (int i = 0; i < nom.Length; i++)
+            {
+                char c = nom[i];
+                if (c == '_' || c == '-' || c == ' ')
+                {
+                    if (s.Length > 0 && s[s.Length - 1] != ' ') s.Append(' ');
+                    continue;
+                }
+
+                bool coupe = i > 0 && char.IsUpper(c) && (char.IsLower(nom[i - 1]) || (char.IsUpper(nom[i - 1]) && i + 1 < nom.Length && char.IsLower(nom[i + 1])));
+                if (coupe && s.Length > 0 && s[s.Length - 1] != ' ') s.Append(' ');
+                s.Append(c);
+            }
+
+            return s.ToString().Trim();
+        }
+
+        /// <summary>Garde des mots entiers. Un seul mot trop long est coupé.</summary>
+        public static string Raccourcir(string nom, int max)
+        {
+            if (nom.Length <= max) return nom;
+            int fin = nom.LastIndexOf(' ', max);
+            return fin >= 4 ? nom.Substring(0, fin) : nom.Substring(0, max - 3) + "…";
+        }
+
+        /// <summary>Nom d'un jeu d'après le titre de sa fenêtre, souvent écrit sans espaces.</summary>
+        public static string TitreLisible(string titre)
+        {
+            string n;
+            if (Connus.TryGetValue(titre, out n)) return n;
+            return titre.Length > 12 && titre.IndexOf(' ') < 0 ? Separer(titre) : titre;
         }
 
         [DllImport("ntdll.dll")]

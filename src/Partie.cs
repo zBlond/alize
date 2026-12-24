@@ -245,7 +245,7 @@ namespace Alize
             string t = titre.ToString().Trim();
             return new Vue
             {
-                Nom = t.Length > 0 && t.Length <= 40 ? t : programme.Length > 0 ? Programmes.NomLisible(programme) : Langue.T("Un jeu"),
+                Nom = t.Length > 0 && t.Length <= 40 ? Programmes.TitreLisible(t) : programme.Length > 0 ? Programmes.NomLisible(programme) : Langue.T("Un jeu"),
                 Programme = programme,
                 Lecteur = Lecteurs.Contains(programme)
             };

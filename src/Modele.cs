@@ -396,6 +396,7 @@ namespace Alize
         public bool FraisRefuse, FraisSansEffet;
         public List<JeuVu> Jeux = new List<JeuVu>(); // les jeux déjà lancés, le plus récent d'abord
         public string NomJeu = "";
+        public string CleJeu = ""; // son programme, en minuscules
         public DetailsPc Details = new DetailsPc();
         public List<Disque> Disques = new List<Disque>();
         public EtatBatterie Batterie;                          // null sur une tour

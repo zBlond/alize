@@ -95,7 +95,7 @@ namespace Alize
                         new Gourmand { Nom = "Wallpaper Engine", Part = 12.4f }, new Gourmand { Nom = "Brave", Part = 6.2f }, new Gourmand { Nom = "Discord", Part = 1.4f }
                     };
                     return m;
-                }, new EcranSimule { Jeu = args.Contains("jeu") ? "Mon jeu" : null }, m => new ChargeSimulee((MaterielSimule)m));
+                }, args.Contains("vrai-ecran") ? (IEcran)new EcranWindows() : new EcranSimule { Jeu = args.Contains("jeu") ? "Mon jeu" : null }, m => new ChargeSimulee((MaterielSimule)m));
                 return 0;
             }
 

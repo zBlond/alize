@@ -442,7 +442,7 @@ namespace Alize
             { "par rapport au neuf", "compared to new" },
             { "Petite fenêtre", "Small window" },
             { "Alizé, petite fenêtre", "Alizé, small window" },
-            { "Seulement les températures, au-dessus des autres fenêtres. Un clic dessus rouvre Alizé.", "Only the temperatures, on top of the other windows. Click it to open Alizé again." },
+            { "Seulement les températures, au-dessus des autres fenêtres. Un clic dessus rouvre Alizé. En jeu, elle laisse passer les clics. Jamais sur Valorant.", "Only the temperatures, on top of the other windows. Click it to open Alizé again. In a game, clicks go through it. Never on Valorant." },
             { "Alizé n'a pas encore de température à montrer.", "Alizé has no temperature to show yet." },
             { "d MMMM", "d MMMM" },
             { "{0} en mode {1}", "{0}, in {1} mode" },

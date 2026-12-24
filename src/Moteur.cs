@@ -563,6 +563,7 @@ namespace Alize
                 i.Raison = _raison;
                 i.EnJeu = _partie.EnJeu;
                 i.NomJeu = _partie.Nom;
+                i.CleJeu = _partie.EnJeu ? _cleJeu ?? "" : "";
                 i.Details = _mat.Details;
                 i.Disques = _mat.Disques.ToList();
                 i.Batterie = _reglages.Portable ? _mat.Batterie : null; // sur une tour, ce serait un onduleur

@@ -51,31 +51,42 @@ namespace Alize
             if (cle == _cle && Visible) return;
             using (Bitmap b = Superposition.Dessiner(i))
             {
-                Point p;
-                if (Visible)
-                {
-                    // Le contenu change de largeur : le bord le plus proche de l'écran ne bouge pas.
-                    Rectangle e = Screen.FromRectangle(Bounds).WorkingArea;
-                    p = new Point(Left + Width / 2 > e.Left + e.Width / 2 ? Right - b.Width : Left, Top);
-                }
-                else if (place.HasValue) p = place.Value;
-                else
-                {
-                    Rectangle e = Screen.PrimaryScreen.WorkingArea;
-                    p = new Point(e.Right - b.Width, e.Bottom - b.Height);
-                }
-
+                Point p = Placer(b.Size, place, Visible);
                 _cle = cle;
-                p = Garder(new Rectangle(p, b.Size), Screen.AllScreens.Select(e => e.WorkingArea).ToArray());
                 if (!IsHandleCreated) CreateHandle();
                 Superposition.Afficher(this, b, p.X, p.Y);
+                _derniere = new Rectangle(p, b.Size);
             }
 
             if (!Visible) Show();
         }
 
+        private Rectangle _derniere; // là où on l'a vue pour la dernière fois
+
+        /// <summary>Où la poser. En jeu, l'affichage prend cette même place.</summary>
+        public Point Placer(Size taille, Point? place, bool suivre)
+        {
+            Point p;
+            Rectangle ici = Visible ? Bounds : _derniere;
+            if (suivre && !ici.IsEmpty)
+            {
+                // Le contenu change de largeur : le bord le plus proche de l'écran ne bouge pas.
+                Rectangle e = Screen.FromRectangle(ici).WorkingArea;
+                p = new Point(ici.Left + ici.Width / 2 > e.Left + e.Width / 2 ? ici.Right - taille.Width : ici.Left, ici.Top);
+            }
+            else if (place.HasValue) p = place.Value;
+            else
+            {
+                Rectangle e = Screen.PrimaryScreen.WorkingArea;
+                p = new Point(e.Right - taille.Width, e.Bottom - taille.Height);
+            }
+
+            return Garder(new Rectangle(p, taille), Screen.AllScreens.Select(e => e.WorkingArea).ToArray());
+        }
+
         public void Cacher()
         {
+            if (Visible) _derniere = Bounds;
             _cle = "";
             _tenue = false;
             if (Visible) Hide();

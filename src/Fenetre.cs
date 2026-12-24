@@ -62,6 +62,7 @@ namespace Alize
         private Superposition _affichage;
         private MiniFenetre _mini;
         private bool _petit; // Alizé est réduit à sa petite fenêtre
+        private bool _affichageRate; // il a échoué une fois : on attend que le réglage soit rallumé
         private Rectangle _ecranJeu;
         private bool? _force; // null : l'affichage suit le jeu ; sinon, choix fait au clavier
         private bool _enJeu;
@@ -98,7 +99,7 @@ namespace Alize
 
             _commandes = new[]
             {
-                new BoutonFenetre(Commande.Petite, PasserEnPetit) { Bulle = Langue.T("Seulement les températures, au-dessus des autres fenêtres. Un clic dessus rouvre Alizé.") },
+                new BoutonFenetre(Commande.Petite, PasserEnPetit) { Bulle = Langue.T("Seulement les températures, au-dessus des autres fenêtres. Un clic dessus rouvre Alizé. En jeu, elle laisse passer les clics. Jamais sur Valorant.") },
                 new BoutonFenetre(Commande.Reduire, () => WindowState = FormWindowState.Minimized),
                 new BoutonFenetre(Commande.Agrandir, () => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized) { Agrandie = () => WindowState == FormWindowState.Maximized },
                 new BoutonFenetre(Commande.Fermer, Close)
@@ -333,6 +334,7 @@ namespace Alize
             {
                 _petit = false;
                 if (_mini != null) _mini.Cacher();
+                MettreAJourAffichage(_dernier);
                 Show();
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
                 Activate();
@@ -940,7 +942,7 @@ namespace Alize
         {
             if (_enJeu && !i.EnJeu) _force = null; // partie finie : l'affichage redevient automatique
             _enJeu = i.EnJeu;
-            if (!_reglages.AffichageJeu || !i.Pret || !(_force ?? i.EnJeu))
+            if (_affichageRate && !_reglages.AffichageJeu || !i.Pret || !Superposition.Voulue(_reglages.AffichageJeu, _petit, i.EnJeu, i.CleJeu, _force))
             {
                 if (_affichage != null) _affichage.Cacher();
                 return;
@@ -949,13 +951,22 @@ namespace Alize
             try
             {
                 if (_affichage == null) _affichage = new Superposition();
+                if (!_reglages.AffichageJeu)
+                {
+                    // La petite fenêtre était ouverte : elle laisse sa place à la même, traversée par les clics.
+                    if (_mini == null) PreparerMini();
+                    _affichage.Montrer(i, "petite " + _reglages.MiniX + " " + _reglages.MiniY, t => _mini.Placer(t, PlaceMini, true));
+                    return;
+                }
+
                 if (!_affichage.Visible && !_force.HasValue) _ecranJeu = Superposition.EcranActif();
                 _affichage.Montrer(i, _reglages.CoinAffichage, _ecranJeu.IsEmpty ? Superposition.EcranActif() : _ecranJeu);
             }
             catch (Exception e)
             {
                 Journal.Ecrire("Affichage en jeu", e);
-                _reglages.AffichageJeu = false; // on n'insiste pas à chaque seconde
+                _affichageRate = true; // on n'insiste pas à chaque seconde
+                _reglages.AffichageJeu = false;
             }
         }
 
@@ -970,30 +981,37 @@ namespace Alize
             }
 
             _petit = true;
+            MettreAJourAffichage(_dernier);
             MettreAJourMini(_dernier);
             if (_petit) Hide();
         }
 
-        /// <summary>Pendant un jeu, la petite fenêtre s'efface : rien ne se pose sur un jeu sans qu'on l'ait demandé dans les réglages.</summary>
+        private Point? PlaceMini { get { return _reglages.MiniX == int.MinValue ? (Point?)null : new Point(_reglages.MiniX, _reglages.MiniY); } }
+
+        private void PreparerMini()
+        {
+            _mini = new MiniFenetre
+            {
+                Ouvrir = Montrer,
+                Posee = p =>
+                {
+                    _reglages.MiniX = p.X;
+                    _reglages.MiniY = p.Y;
+                    Modifier();
+                },
+                MenuDemande = (c, p) => { if (_horloge != null) _horloge.ContextMenu.Show(c, p); }
+            };
+        }
+
+        /// <summary>Pendant un jeu, elle s'efface : un clic perdu rouvrirait Alizé en pleine partie. L'affichage en jeu prend sa place, voir Superposition.Voulue.</summary>
         private void MettreAJourMini(Instantane i)
         {
             if (!_petit) return;
             try
             {
-                if (_mini == null)
-                    _mini = new MiniFenetre
-                    {
-                        Ouvrir = Montrer,
-                        Posee = p =>
-                        {
-                            _reglages.MiniX = p.X;
-                            _reglages.MiniY = p.Y;
-                            Modifier();
-                        },
-                        MenuDemande = (c, p) => { if (_horloge != null) _horloge.ContextMenu.Show(c, p); }
-                    };
+                if (_mini == null) PreparerMini();
                 if (i.EnJeu) _mini.Cacher();
-                else _mini.Montrer(i, _reglages.MiniX == int.MinValue ? (Point?)null : new Point(_reglages.MiniX, _reglages.MiniY));
+                else _mini.Montrer(i, PlaceMini);
             }
             catch (Exception e)
             {

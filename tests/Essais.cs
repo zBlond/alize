@@ -858,8 +858,12 @@ namespace Alize.Essais
 
         private static void EssaiProgrammes()
         {
-            foreach (string n in new[] { "webwallpaper64|Wallpaper Engine", "VALORANT-Win64-Shipping|VALORANT", "svchost|Windows", "|Windows", "discord|Discord", "blender|Blender", "UnProgrammeAuNomInterminable|UnProgrammeAuNomI…" })
+            foreach (string n in new[] { "webwallpaper64|Wallpaper Engine", "VALORANT-Win64-Shipping|VALORANT", "svchost|Windows", "|Windows", "discord|Discord", "blender|Blender", "UnProgrammeAuNomInterminable|Un Programme Au Nom", "Interminablementlongprogramme|Interminablementl…",
+                "SevenDeadlySins_Origin-Win64-Shipping|Seven Deadly Sins", "Client-Win64-Shipping|Wuthering Waves", "RobloxPlayerBeta|Roblox", "YouTube|YouTube", "GrandTheftAutoOnline_Truc|Grand Theft Auto" })
                 Verifier("Nom lisible : " + n, Programmes.NomLisible(n.Split('|')[0]) == n.Split('|')[1], Programmes.NomLisible(n.Split('|')[0]));
+
+            foreach (string n in new[] { "SevenDeadlySins|Seven Deadly Sins", "Wuthering Waves|Wuthering Waves", "Roblox|Roblox", "VALORANT  |VALORANT  ", "HollowKnightSilksong|Hollow Knight Silksong", "PUBG: BATTLEGROUNDS|PUBG: BATTLEGROUNDS" })
+                Verifier("Titre lisible : " + n, Programmes.TitreLisible(n.Split('|')[0]) == n.Split('|')[1], Programmes.TitreLisible(n.Split('|')[0]));
 
             var s = new SuiviProgrammes();
             var t = new DateTime(2026, 12, 24, 1, 0, 0, DateTimeKind.Utc);
@@ -894,6 +898,20 @@ namespace Alize.Essais
 
         private static void EssaiPetite()
         {
+            const string valo = "valorant-win64-shipping", jeu = "sevendeadlysins_origin-win64-shipping";
+            Verifier("En jeu, la petite fenêtre devient l'affichage", Superposition.Voulue(false, true, true, jeu, null));
+            Verifier("Sauf sur Valorant", !Superposition.Voulue(false, true, true, valo, null) && !Superposition.Voulue(false, true, true, "VALORANT-Win64-Shipping", true));
+            Verifier("Hors d'un jeu, elle reste une fenêtre normale", !Superposition.Voulue(false, true, false, "", null));
+            Verifier("Sans elle ni le réglage, rien ne se pose sur un jeu", !Superposition.Voulue(false, false, true, jeu, null) && !Superposition.Voulue(false, false, true, null, true));
+            Verifier("Le réglage et le raccourci gardent la main", Superposition.Voulue(true, false, true, jeu, null) && !Superposition.Voulue(true, true, true, jeu, false) && Superposition.Voulue(true, false, false, "", true));
+            using (var petite = new MiniFenetre())
+            {
+                Rectangle e = System.Windows.Forms.Screen.PrimaryScreen.WorkingArea;
+                var taille = new Size(200, 60);
+                Verifier("Place : en bas à droite sans choix", petite.Placer(taille, null, true) == new Point(e.Right - 200, e.Bottom - 60));
+                Verifier("Place : là où on l'a posée", petite.Placer(taille, new Point(e.Left + 30, e.Top + 40), true) == new Point(e.Left + 30, e.Top + 40));
+            }
+
             var un = new[] { new Rectangle(0, 0, 1920, 1040) };
             var deux = new[] { new Rectangle(0, 0, 1920, 1040), new Rectangle(1920, 0, 1280, 984) };
             var t = new Size(300, 66);

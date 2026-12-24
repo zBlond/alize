@@ -99,17 +99,26 @@ namespace Alize
         /// <summary>Met la vitre à jour dans le coin choisi de l'écran où se passe le jeu.</summary>
         public void Montrer(Instantane i, int coin, Rectangle ecran)
         {
-            string cle = coin + "|" + ecran + "|" + Cle(i);
-            if (cle == _cle && Visible) return;
-            _cle = cle;
-            using (Bitmap b = Dessiner(i))
+            Montrer(i, coin + "|" + ecran, t => new Point(coin % 2 == 0 ? ecran.Left : ecran.Right - t.Width, coin < 2 ? ecran.Top : ecran.Bottom - t.Height));
+        }
+
+        /// <summary>À la place de la petite fenêtre : même image, même endroit, mais les clics vont au jeu.</summary>
+        public void Montrer(Instantane i, string ou, Func<Size, Point> place)
+        {
+            string cle = ou + "|" + Cle(i);
+            if (cle != _cle || !Visible)
             {
-                int x = coin % 2 == 0 ? ecran.Left : ecran.Right - b.Width, y = coin < 2 ? ecran.Top : ecran.Bottom - b.Height;
-                if (!IsHandleCreated) CreateHandle();
-                Afficher(this, b, x, y);
+                _cle = cle;
+                using (Bitmap b = Dessiner(i))
+                {
+                    Point p = place(b.Size);
+                    if (!IsHandleCreated) CreateHandle();
+                    Afficher(this, b, p.X, p.Y);
+                }
+
+                if (!Visible) Show();
             }
 
-            if (!Visible) Show();
             if (!Systeme.Windows) return;
             // Certains jeux repassent devant : on se remet au-dessus, sans prendre le clavier.
             SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);
@@ -119,6 +128,16 @@ namespace Alize
         {
             _cle = "";
             if (Visible) Hide();
+        }
+
+        /// <summary>
+        /// Faut-il l'afficher ? Le réglage « Voir les températures » décide. Sans lui, la petite fenêtre ouverte vaut demande,
+        /// sauf sur Valorant : son anti-triche est trop strict pour y poser quoi que ce soit sans un choix clair.
+        /// </summary>
+        internal static bool Voulue(bool reglage, bool petite, bool enJeu, string cleJeu, bool? force)
+        {
+            if (reglage) return force ?? enJeu;
+            return petite && enJeu && !(cleJeu ?? "").StartsWith("valorant", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>Change seulement quand ce qui est affiché change.</summary>
