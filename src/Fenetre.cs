@@ -279,9 +279,12 @@ namespace Alize
         {
             Modifier();
             bool pris = _pageReglages.EstPris;
-            ConstruirePages();
-            _pageReglages.RaccourciPris = pris;
-            Ouvrir<PageReglages>();
+            _scene.EnUneFois(() =>
+            {
+                ConstruirePages();
+                _pageReglages.RaccourciPris = pris;
+                Ouvrir<PageReglages>();
+            });
         }
 
         private void Ouvrir<T>() where T : Page
@@ -425,9 +428,13 @@ namespace Alize
 
         private void Aller(int onglet)
         {
-            _onglets.Choisi = onglet;
-            _scene.Montrer(_pages[onglet]);
-            _pages[onglet].Montrer(_dernier);
+            _scene.EnUneFois(() =>
+            {
+                _onglets.Choisi = onglet;
+                _scene.Montrer(_pages[onglet]);
+                _pages[onglet].Montrer(_dernier);
+            });
+            _scene.Update(); // tout de suite, sans attendre que la souris s'arrête
         }
 
         protected override bool ProcessCmdKey(ref Message m, Keys k)
@@ -999,6 +1006,7 @@ namespace Alize
         {
             base.OnVisibleChanged(e);
             if (_moteur != null) _moteur.Regarde = Visible;
+            if (Visible && !_demo && !_installateur && DemarrageAuto.Connu == null) DemarrageAuto.Demander(null); // la réponse sera prête en ouvrant Réglages
         }
 
         // --- près de l'horloge ----------------------------------------------------------

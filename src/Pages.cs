@@ -1064,9 +1064,7 @@ namespace Alize
             _type.Change = i => TypeChange(i == 1);
             _demarrage = Ajouter(new Interrupteur(Langue.T("Démarrer avec Windows"), Langue.T("Alizé se lance tout seul, sans rien demander."), v =>
             {
-                if (_demo) return;
-                Installation.DemarrerAvecWindows = v;
-                _demarrage.Oui = Installation.DemarrerAvecWindows;
+                if (!_demo) DemarrageAuto.Regler(v, MontrerDemarrage);
             }));
             _horloge = Ajouter(new Interrupteur(Langue.T("Rester près de l'horloge"), _r.Portable ? Langue.T("Quand tu fermes la fenêtre, Alizé continue de surveiller les températures.") : Langue.T("Quand tu fermes la fenêtre, Alizé continue de régler les ventilos."), v => { _r.ResterPresHorloge = v; Modifie(); }));
             _sons = Ajouter(new Interrupteur(Langue.T("Sons"), Langue.T("Un petit son quand tu cliques. L'alerte de température passe toujours."), v =>
@@ -1129,7 +1127,10 @@ namespace Alize
             Expliquer();
             _type.Choisi = _r.Portable ? 1 : 0;
             _langue.Choisi = Langue.Anglais ? 1 : 0;
-            _demarrage.Poser(_demo || Installation.DemarrerAvecWindows);
+            bool? demarre = _demo ? true : DemarrageAuto.Connu;
+            _demarrage.Actif = demarre != null; // grisé tant que Windows n'a pas répondu
+            _demarrage.Poser(demarre == true);
+            if (!_demo) DemarrageAuto.Demander(MontrerDemarrage);
             _horloge.Poser(_r.ResterPresHorloge);
             _alerte.Poser(_r.Alerte);
             _maj.Poser(_r.ChercherMaj);
@@ -1142,6 +1143,25 @@ namespace Alize
             _revenir.Actif = avant != null;
             _revenir.Texte = avant == null ? Langue.T("Pas d'ancienne version") : Langue.F("Revenir à la version {0}", avant);
             if (_dernier != null) Montrer(_dernier);
+        }
+
+        /// <summary>La réponse de Windows arrive d'un autre fil : on la montre depuis celui de l'interface.</summary>
+        private void MontrerDemarrage(bool oui)
+        {
+            Scene s = Scene;
+            if (s == null || s.IsDisposed || !s.IsHandleCreated) return;
+            try
+            {
+                s.BeginInvoke(new Action(() =>
+                {
+                    _demarrage.Actif = true;
+                    _demarrage.Oui = DemarrageAuto.Connu ?? oui; // un clic plus récent garde la priorité
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                // La fenêtre vient de se fermer.
+            }
         }
 
         /// <summary>Ce Windows n'a pas su rendre la fenêtre transparente : l'appli est passée au thème Classique.</summary>

@@ -1,3 +1,2 @@
-- L'élément choisi est maintenant en verre teinté de ta couleur.
-- Les jauges et les repères des graphiques sont plats.
-- La barre de défilement se tient près des cartes.
+- Changer d'onglet : la nouvelle page arrive d'un coup, entière. Avant, un morceau de Réglages pouvait apparaître sur l'Accueil.
+- Réglages s'ouvre sans attendre la réponse de Windows.

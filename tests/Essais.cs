@@ -31,6 +31,7 @@ namespace Alize.Essais
                 return 0;
             }
 
+            if (args.Contains("--onglets")) SeulementOnglets = true;
             Dossiers.Donnees = Path.Combine(Path.GetTempPath(), "alize-essais-" + Process.GetCurrentProcess().Id);
             Essai("Courbes", EssaiCourbes);
             Essai("Lissage", EssaiLissage);
@@ -65,6 +66,8 @@ namespace Alize.Essais
             Essai("Sons", EssaiSons);
             Essai("Courbe de l'historique", EssaiCourbeUnique);
             Essai("Mise en page", MiseEnPage.Essayer);
+            Essai("Passages d'un onglet à l'autre", Onglets.Essayer);
+            Essai("Démarrer avec Windows", Onglets.Demarrage);
             if (Systeme.Windows) Essai("Fenêtre en plein écran", EssaiPleinEcran);
             if (args.Contains("--moteur")) Essai("Moteur complet", EssaiMoteur);
             try { Directory.Delete(Dossiers.Donnees, true); } catch { }
@@ -72,8 +75,11 @@ namespace Alize.Essais
             return _ko == 0 ? 0 : 1;
         }
 
+        private static bool SeulementOnglets; // --onglets : pour refaire vite ce seul essai
+
         private static void Essai(string nom, Action a)
         {
+            if (SeulementOnglets && !nom.Contains("onglet") && !nom.Contains("Démarrer")) return;
             int avant = _ko;
             Stopwatch s = Stopwatch.StartNew();
             try { a(); }

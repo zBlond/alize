@@ -264,20 +264,57 @@ namespace Alize
             _fixes.Add(e);
         }
 
+        private int _preparations; // plus de zéro : la page change, l'écran garde l'image d'avant
+        private bool _nouvelle;
+
+        /// <summary>
+        /// Prépare tout, puis redessine la fenêtre en une seule fois. Dès que l'interface attend quelque chose (un fichier, Windows),
+        /// Windows peut réclamer le dessin d'un morceau : sans cette garde, on verrait un bout de la nouvelle page sur l'ancienne.
+        /// </summary>
+        public void EnUneFois(Action preparer)
+        {
+            _preparations++;
+            try
+            {
+                preparer();
+            }
+            finally
+            {
+                _preparations--;
+                if (_preparations == 0)
+                {
+                    // Sur une page qui s'ouvre, chaque choix est déjà à sa place : rien ne glisse sans qu'on ait cliqué.
+                    if (_nouvelle && _page != null)
+                        foreach (Element e in _page.Elements) e.Animer(1);
+                    _nouvelle = false;
+                    Rafraichir();
+                }
+            }
+        }
+
         public void Montrer(Page p)
         {
-            FinirChamp(true);
-            FermerChoix();
-            if (_page != p) _focus = null;
-            _page = p;
-            p.Relier(this);
-            p.Defilement = _cible = 0;
-            OublierSouris();
-            p.Ouvrir();
-            Reorganiser();
+            EnUneFois(() =>
+            {
+                FinirChamp(true);
+                FermerChoix();
+                if (_page != p) _focus = null;
+                _page = p;
+                p.Relier(this);
+                p.Defilement = _cible = 0;
+                _nouvelle = true;
+                OublierSouris();
+                p.Ouvrir();
+                Reorganiser();
+            });
         }
 
         public void Ouvrir(Dialogue d)
+        {
+            EnUneFois(() => Poser(d));
+        }
+
+        private void Poser(Dialogue d)
         {
             FinirChamp(true);
             FermerChoix();
@@ -500,6 +537,13 @@ namespace Alize
             if (clip.Width <= 0 || clip.Height <= 0) return;
             try
             {
+                if (_preparations > 0)
+                {
+                    // Rien à recomposer : on rend l'image d'avant, entière. Tout sera redessiné à la fin de la préparation.
+                    if (_toile != null && _toile.Image.Width == Width && _toile.Image.Height == Height) _toile.Envoyer(e.Graphics, clip);
+                    return;
+                }
+
                 Composer(e.Graphics, clip);
             }
             catch (Exception ex)

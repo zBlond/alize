@@ -699,4 +699,89 @@ namespace Alize
             catch (Exception e) { Journal.Ecrire("Dossier de l'ancien nom", e); }
         }
     }
+
+    /// <summary>
+    /// Démarrage avec Windows, vu de l'interface. Interroger ou changer la tâche planifiée prend 0,2 s ou plus :
+    /// c'est fait à côté, pour que la fenêtre n'attende jamais.
+    /// </summary>
+    internal static class DemarrageAuto
+    {
+        private static readonly object Verrou = new object();
+        private static bool? _connu, _voulu;
+        private static bool _occupe, _encore;
+        private static Action<bool> _suite;
+
+        // remplacés dans les essais
+        public static Func<bool> Lire = () => Installation.DemarrerAvecWindows;
+        public static Action<bool> Ecrire = v => Installation.DemarrerAvecWindows = v;
+
+        /// <summary>Dernière réponse, ou dernier choix fait dans l'appli. Null tant que Windows n'a pas répondu.</summary>
+        public static bool? Connu
+        {
+            get { lock (Verrou) return _connu; }
+        }
+
+        public static void Demander(Action<bool> suite)
+        {
+            Lancer(null, suite);
+        }
+
+        public static void Regler(bool oui, Action<bool> suite)
+        {
+            Lancer(oui, suite);
+        }
+
+        private static void Lancer(bool? voulu, Action<bool> suite)
+        {
+            lock (Verrou)
+            {
+                if (voulu != null) _connu = _voulu = voulu;
+                if (suite != null) _suite = suite;
+                _encore = true;
+                if (_occupe) return;
+                _occupe = true;
+            }
+
+            // Pas un fil d'arrière-plan : si on quitte juste après le clic, le choix est quand même enregistré.
+            new Thread(Travailler) { Name = "Démarrage avec Windows" }.Start();
+        }
+
+        private static void Travailler()
+        {
+            while (true)
+            {
+                bool? voulu;
+                lock (Verrou)
+                {
+                    voulu = _voulu;
+                    _voulu = null;
+                    _encore = false;
+                }
+
+                bool oui = false;
+                try
+                {
+                    if (voulu != null) Ecrire(voulu.Value);
+                    oui = Lire();
+                }
+                catch (Exception e)
+                {
+                    Journal.Ecrire("Démarrage avec Windows", e);
+                }
+
+                Action<bool> suite;
+                lock (Verrou)
+                {
+                    if (_encore) continue; // une autre demande est arrivée entre-temps : c'est sa réponse qui compte
+                    _connu = oui;
+                    _occupe = false;
+                    suite = _suite;
+                    _suite = null;
+                }
+
+                if (suite != null) suite(oui);
+                return;
+            }
+        }
+    }
 }
