@@ -44,6 +44,12 @@ namespace Alize
         public string Id;
         public string Nom;
         public float? Pourcent; // null quand c'est le BIOS qui règle
+
+        /// <summary>Les prises de la carte graphique ne se vérifient pas et ne se mettent jamais à fond en cas de panne : la carte sait se débrouiller seule.</summary>
+        public static bool EstGraphique(string id)
+        {
+            return id != null && id.StartsWith("/gpu", StringComparison.Ordinal);
+        }
     }
 
     /// <summary>Charge, watts et mémoire vidéo. Null quand le PC ne donne pas l'information.</summary>
@@ -163,6 +169,8 @@ namespace Alize
         [DataMember] public List<PointCourbe> CourbePerso;
         [DataMember] public int Fixe = 50;          // mode Perso : vitesse fixe en % (simple), ou 0 pour suivre la courbe (avancé)
         [DataMember] public List<ReglageVentilo> Ventilos;
+        [DataMember] public bool GraphiqueEnMarche;     // les ventilos de la carte graphique ne s'arrêtent plus au repos
+        [DataMember] public int VitesseGraphique = 30;  // leur vitesse la plus basse, en %
 
         [OnDeserializing]
         private void AvantLecture(StreamingContext c)
@@ -187,6 +195,7 @@ namespace Alize
             CapteurCarteMere = "";
             CarteVerifiee = "";
             CodeLangue = "";
+            VitesseGraphique = 30;
             Fixe = 0; // fichier d'avant la 0.6.4 : il suivait une courbe, on la garde
         }
 
@@ -256,6 +265,7 @@ namespace Alize
             if (CarteVerifiee == null) CarteVerifiee = "";
             CourbePerso = Courbes.Assainir(CourbePerso);
             Fixe = Fixe <= 0 ? 0 : Borner(Fixe, (int)Courbes.Plancher, 100);
+            VitesseGraphique = Borner(VitesseGraphique, (int)Courbes.Plancher, 100);
             Ventilos = (Ventilos ?? new List<ReglageVentilo>())
                 .Where(v => v != null && !string.IsNullOrEmpty(v.Id))
                 .GroupBy(v => v.Id).Select(g => g.First()).ToList();
@@ -341,6 +351,8 @@ namespace Alize
             CoinAffichage = autre.CoinAffichage;
             CourbePerso = autre.CourbePerso.Select(p => new PointCourbe(p.T, p.P)).ToList();
             Fixe = autre.Fixe;
+            GraphiqueEnMarche = autre.GraphiqueEnMarche;
+            VitesseGraphique = autre.VitesseGraphique;
             if (autre.CarteVerifiee.Length > 0 && autre.CarteVerifiee == carteDici)
             {
                 CarteVerifiee = autre.CarteVerifiee;
@@ -374,6 +386,7 @@ namespace Alize
         public float? Tours;
         public float? Pourcent;
         public EtatVentilo Etat;
+        public bool Graphique; // ceux de la carte graphique
     }
 
     /// <summary>Pourquoi le mode en cours n'est pas forcément celui que l'utilisateur a choisi.</summary>
@@ -407,6 +420,8 @@ namespace Alize
         public string Carte = "";     // signature de la carte mère de ce PC
         public bool Verifie;          // la vérification des ventilos a déjà été faite sur cette carte
         public int NombreReglables;
+        public bool GraphiqueReglable; // la carte graphique laisse régler ses ventilos
+        public bool GraphiqueRefuse;   // elle l'a laissé croire, mais ils n'obéissent pas
         public InfosPc Infos = new InfosPc();
         public Mesure[] Mesures = new Mesure[0];
         public List<VueVentilo> Ventilos = new List<VueVentilo>();

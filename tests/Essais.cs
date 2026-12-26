@@ -38,6 +38,7 @@ namespace Alize.Essais
             Essai("Choix des capteurs", EssaiChoix);
             Essai("Vérification des ventilos", EssaiVerification);
             Essai("Pilotage", EssaiPilotage);
+            Essai("Ventilos de la carte graphique", EssaiGraphique);
             Essai("Réglages", EssaiReglages);
             Essai("Gardien", EssaiGardien);
             Essai("Noms", EssaiNoms);
@@ -386,6 +387,112 @@ namespace Alize.Essais
             }
         }
 
+        private static void TournerCarte(MaterielSimule m, PilotageGraphique p, int vitesse, int secondes)
+        {
+            for (int s = 0; s < secondes; s++)
+            {
+                m.Avancer(1);
+                m.Lire();
+                p.Tour(vitesse, 1);
+            }
+        }
+
+        private static void EssaiGraphique()
+        {
+            foreach (int v in new[] { 30, 45, 60, 85, 100 })
+            {
+                float avant = 0;
+                for (float t = 0; t < 115; t += 0.5f)
+                {
+                    float p = Courbes.Interpoler(Courbes.Graphique(v), t);
+                    Verifier("Carte à " + v + " % : jamais plus lente que demandé à " + t, p >= v && p <= 100 && p >= avant - 0.001f, p.ToString());
+                    Verifier("Carte à " + v + " % : vite quand ça chauffe à " + t, t < 70 || p >= 60, p.ToString());
+                    Verifier("Carte à " + v + " % : à fond à " + t, t < 83 || p == 100, p.ToString());
+                    avant = p;
+                }
+            }
+
+            Verifier("Une vitesse absurde reste sûre", Courbes.Graphique(0)[0].P == 30 && Courbes.Graphique(500)[0].P == 100);
+
+            var m = new MaterielSimule(false);
+            var g = new PilotageGraphique(m);
+            TournerCarte(m, g, 0, 20);
+            Verifier("Au départ, la carte décide", !g.Actif && m.Ecritures.Count == 0 && m.ToursGraphique == 0);
+            TournerCarte(m, g, 30, 20);
+            Verifier("Toujours en marche : ils tournent au repos", g.Actif && m.CommandeGraphique == 30 && m.ToursGraphique > 800 && !g.Refuse, m.CommandeGraphique + " " + m.ToursGraphique);
+            Verifier("Un seul ordre quand rien ne change", m.Ecritures.Count(e => e == "carte=30") == 1, string.Join(" ", m.Ecritures.ToArray()));
+            TournerCarte(m, g, 60, 15);
+            Verifier("Vitesse choisie", m.CommandeGraphique == 60);
+            TournerCarte(m, g, 30, 30);
+            m.Joue = true;
+            TournerCarte(m, g, 30, 90);
+            Verifier("En jeu, ils accélèrent", m.CommandeGraphique > 45, m.Gpu + " " + m.CommandeGraphique);
+            m.Gpu = 95;
+            m.Lire();
+            g.Tour(30, 1);
+            Verifier("Carte brûlante : à fond tout de suite", m.CommandeGraphique == 100);
+            m.Joue = false;
+            m.Gpu = 42;
+            TournerCarte(m, g, 30, 120);
+            Verifier("Après le jeu, retour à la vitesse choisie", m.CommandeGraphique == 30, m.CommandeGraphique.ToString());
+
+            // Le pilote ou un autre logiciel les arrête : l'ordre est répété, et ça repart.
+            m.CommandeGraphique = null;
+            TournerCarte(m, g, 30, 25);
+            Verifier("Arrêtés par un autre : relancés", m.CommandeGraphique == 30 && !g.Refuse && m.ToursGraphique > 800);
+
+            m.SansGpu = true;
+            TournerCarte(m, g, 30, 3);
+            Verifier("Température illisible un instant : on ne change rien", m.CommandeGraphique == 30);
+            TournerCarte(m, g, 30, 4);
+            Verifier("Température illisible : la carte reprend la main", m.CommandeGraphique == null && !g.Actif);
+            m.SansGpu = false;
+            TournerCarte(m, g, 30, 3);
+            Verifier("Température revenue : Alizé reprend", m.CommandeGraphique == 30);
+            TournerCarte(m, g, 0, 1);
+            Verifier("Coupé : la carte reprend la main tout de suite", m.CommandeGraphique == null && !g.Actif);
+
+            var sourd = new MaterielSimule(false) { GraphiqueSourd = true };
+            g = new PilotageGraphique(sourd);
+            TournerCarte(sourd, g, 30, 40);
+            Verifier("Ils ne démarrent pas : on rend la main et on le dit", g.Refuse && !g.Actif && sourd.CommandeGraphique == null && sourd.Ecritures.Count(e => e == "carte=30") == 4, string.Join(" ", sourd.Ecritures.ToArray()));
+            int ecritures = sourd.Ecritures.Count;
+            TournerCarte(sourd, g, 30, 60);
+            Verifier("Puis on n'insiste plus", sourd.Ecritures.Count == ecritures);
+            sourd.GraphiqueSourd = false;
+            TournerCarte(sourd, g, 45, 20);
+            Verifier("Nouvelle vitesse : nouvel essai", !g.Refuse && sourd.CommandeGraphique == 45 && sourd.ToursGraphique > 800);
+
+            var coince = new MaterielSimule(false) { GraphiqueCoince = 30 };
+            g = new PilotageGraphique(coince);
+            TournerCarte(coince, g, 30, 60);
+            Verifier("Coincés à 30 %, au repos : rien ne se voit, tout va bien", g.Actif && !g.Refuse);
+            coince.Joue = true;
+            TournerCarte(coince, g, 30, 240);
+            Verifier("Coincés à 30 % en jeu : la carte reprend la main avant de chauffer", g.Refuse && coince.CommandeGraphique == null, coince.Gpu + " " + coince.CommandeGraphique);
+
+            var sans = new MaterielSimule(false) { SansReglageGraphique = true };
+            g = new PilotageGraphique(sans);
+            TournerCarte(sans, g, 30, 40);
+            Verifier("Carte qui ne se règle pas : on n'écrit rien", sans.Ecritures.Count == 0 && !g.Refuse && !g.Actif);
+
+            var neuf = new Reglages();
+            Verifier("Coupé tant qu'on ne le demande pas", !neuf.GraphiqueEnMarche && neuf.VitesseGraphique == 30);
+            neuf.VitesseGraphique = 5;
+            neuf.Assainir();
+            Verifier("Vitesse du fichier remise dans les clous", neuf.VitesseGraphique == 30);
+            string f = Path.Combine(Dossiers.Donnees, "carte.json");
+            Directory.CreateDirectory(Dossiers.Donnees);
+            File.WriteAllText(f, "{\"Mode\":2}");
+            Reglages ancien = Reglages.Lire(f);
+            Verifier("Réglages d'avant la 0.6.6 : la carte garde la main", !ancien.GraphiqueEnMarche && ancien.VitesseGraphique == 30);
+            ancien.GraphiqueEnMarche = true;
+            ancien.VitesseGraphique = 55;
+            ancien.Enregistrer(f);
+            Reglages relu = Reglages.Lire(f);
+            Verifier("Choix gardé d'une fois sur l'autre", relu.GraphiqueEnMarche && relu.VitesseGraphique == 55);
+        }
+
         private static void EssaiReglages()
         {
             string f = Path.Combine(Dossiers.Donnees, "r.json");
@@ -424,20 +531,32 @@ namespace Alize.Essais
             string message = null;
             var m = new MaterielSimule(false);
             Session.Effacer();
-            Gardien.Monter(pid, () => m, t => message = t);
+            Gardien.Monter(pid, () => m, () => m, t => message = t);
             Verifier("Fermeture propre : le gardien ne fait rien", message == null && m.Ecritures.Count == 0);
 
             Directory.CreateDirectory(Dossiers.Donnees);
             File.WriteAllLines(Dossiers.Session, new[] { pid.ToString(), "/lpc/it8689e/0/control/0", "/lpc/it8689e/0/control/1" });
-            Gardien.Monter(pid, () => m, t => message = t);
+            Gardien.Monter(pid, () => m, () => m, t => message = t);
             Verifier("Plantage : ventilos à fond et message", message != null && m.Commande(0) == 100 && m.Commande(1) == 100 && m.Commande(2) == null);
             Verifier("Plantage noté jusqu'au redémarrage", Session.PlantageDepuisDemarrage());
             Verifier("Trace effacée après coup", Session.Lire(pid) == null);
 
             message = null;
             File.WriteAllLines(Dossiers.Session, new[] { (pid + 1).ToString(), "/lpc/it8689e/0/control/0" });
-            Gardien.Monter(pid, () => m, t => message = t);
+            Gardien.Monter(pid, () => m, () => m, t => message = t);
             Verifier("Trace d'un autre processus : ignorée", message == null);
+
+            // Carte graphique : rendue à elle-même, jamais mise à fond, et sans message.
+            File.Delete(Path.Combine(Dossiers.Donnees, "plantage.txt"));
+            var g = new MaterielSimule(false) { CommandeGraphique = 40 };
+            File.WriteAllLines(Dossiers.Session, new[] { pid.ToString(), "/gpu-nvidia/0/control/1" });
+            Gardien.Monter(pid, () => { throw new InvalidOperationException("la carte mère n'a pas à être ouverte"); }, () => g, t => message = t);
+            Verifier("Plantage, carte graphique seule : la carte reprend la main", message == null && g.CommandeGraphique == null && g.Ecritures.SequenceEqual(new[] { "carte=auto" }) && Session.Lire(pid) == null && !Session.PlantageDepuisDemarrage());
+            g = new MaterielSimule(false) { CommandeGraphique = 40 };
+            File.WriteAllLines(Dossiers.Session, new[] { pid.ToString(), "/gpu-nvidia/0/control/1", "/lpc/it8689e/0/control/1" });
+            Gardien.Monter(pid, () => g, () => { throw new InvalidOperationException("pilote de la carte en panne"); }, t => message = t);
+            Verifier("Plantage, carte graphique illisible : les autres passent quand même à fond", message != null && g.Commande(1) == 100 && Session.Lire(pid) == null);
+            File.Delete(Path.Combine(Dossiers.Donnees, "plantage.txt"));
             Session.Effacer();
         }
 
@@ -1520,15 +1639,33 @@ namespace Alize.Essais
             moteur.Appliquer(r);
             Attendre(() => dernier.Ventilos.Count(v => v.Etat == EtatVentilo.Regle) == 2, 8);
             Verifier("Les deux ventilos sont réglés", dernier.Ventilos.Count(v => v.Etat == EtatVentilo.Regle) == 2);
+            Verifier("Carte graphique : annoncée réglable, pas touchée", dernier.GraphiqueReglable && m.CommandeGraphique == null);
+            r.GraphiqueEnMarche = true;
+            r.VitesseGraphique = 40;
+            moteur.Appliquer(r);
+            Attendre(() => dernier.Ventilos.Any(v => v.Graphique && v.Etat == EtatVentilo.Regle && v.Tours > 900), 12);
+            Verifier("Carte graphique : elle tourne et ça se voit", m.CommandeGraphique >= 40 && dernier.Ventilos.Any(v => v.Graphique && v.Etat == EtatVentilo.Regle && v.Pourcent >= 40 && v.Tours > 900));
             moteur.EntrerEnVeille();
-            Verifier("Mise en veille : retour au BIOS", ToutAuBios(m));
+            Verifier("Mise en veille : retour au BIOS", ToutAuBios(m) && m.CommandeGraphique == null);
             moteur.SortirDeVeille();
-            Attendre(() => m.Commande(0) != null, 14);
-            Verifier("Réveil : Alizé reprend", m.Commande(0) != null);
+            Attendre(() => m.Commande(0) != null && m.CommandeGraphique != null, 14);
+            Verifier("Réveil : Alizé reprend", m.Commande(0) != null && m.CommandeGraphique != null);
+            r.Mode = (int)Mode.Bios;
+            moteur.Appliquer(r);
+            Attendre(() => ToutAuBios(m), 4);
+            Verifier("Mode BIOS : la carte mère reprend, la carte graphique garde son réglage", ToutAuBios(m) && m.CommandeGraphique != null);
+            r.TypePc = 2;
+            moteur.Appliquer(r);
+            Attendre(() => m.CommandeGraphique == null, 4);
+            Verifier("Portable : jamais touchée", m.CommandeGraphique == null);
+            r.TypePc = 1;
+            r.Mode = (int)Mode.Equilibre;
+            moteur.Appliquer(r);
+            Attendre(() => m.Commande(0) != null && m.CommandeGraphique != null, 6);
             string diagnostic = null;
             moteur.DemanderDiagnostic(t => diagnostic = t);
             Attendre(() => diagnostic != null, 5);
-            Verifier("Diagnostic complet", diagnostic != null && diagnostic.Contains("ITE IT8689E") && diagnostic.Contains("répond"));
+            Verifier("Diagnostic complet", diagnostic != null && diagnostic.Contains("ITE IT8689E") && diagnostic.Contains("répond") && diagnostic.Contains("toujours en marche à 40 %"));
             Verifier("Diagnostic sans nom d'utilisateur", diagnostic != null && !diagnostic.Contains(Environment.UserName + " ") && !diagnostic.Contains(Environment.MachineName));
             Console.WriteLine(diagnostic);
             moteur.TesterRefroidissement();
@@ -1557,7 +1694,7 @@ namespace Alize.Essais
             moteur.Appliquer(r);
             Attendre(() => m.Commande(0) != null, 4);
             moteur.Arreter();
-            Verifier("Fermeture : retour au BIOS", ToutAuBios(m));
+            Verifier("Fermeture : retour au BIOS", ToutAuBios(m) && m.CommandeGraphique == null);
         }
 
         private static void Attendre(Func<bool> condition, int secondes)

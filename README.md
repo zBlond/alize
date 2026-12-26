@@ -8,6 +8,7 @@ Les températures de ton PC et le réglage de tes ventilos, dans une seule appli
 
 - Températures du processeur, de la carte graphique, de la carte mère et des disques, en direct et sur sept jours.
 - Réglage des ventilos d'une tour : Silencieux, Équilibré, Performance ou ta propre courbe.
+- Ventilos de la carte graphique (NVIDIA, sur une tour) : ils peuvent tourner même au repos, à la vitesse de ton choix.
 - Mode Frais sur portable : le processeur chauffe moins, avec un peu de puissance en moins.
 - Un mode différent pour chaque jeu, et un bilan après chaque partie.
 - Test de refroidissement, comparé au précédent.
@@ -25,6 +26,7 @@ L'appli n'est pas signée, donc Windows affiche un avertissement : « Informatio
 
 - Au départ, le BIOS garde la main. Alizé ne règle rien tant que tu n'as pas choisi un mode.
 - Jamais sous 30 %. À fond dès que le processeur atteint 90°.
+- La carte graphique garde la main sur ses ventilos, sauf si tu demandes le contraire. Elle la reprend si sa température devient illisible ou s'ils n'obéissent pas.
 - Si la température du processeur devient illisible, si l'appli se ferme ou si le PC se met en veille, le BIOS reprend la main.
 
 ## Internet

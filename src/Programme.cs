@@ -12,8 +12,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Températures et ventilos du PC")]
 [assembly: AssemblyProduct("Alizé")]
 [assembly: AssemblyCompany("zBlond")]
-[assembly: AssemblyVersion("0.6.5.0")]
-[assembly: AssemblyFileVersion("0.6.5.0")]
+[assembly: AssemblyVersion("0.6.6.0")]
+[assembly: AssemblyFileVersion("0.6.6.0")]
 [assembly: ComVisible(false)]
 // N'aller chercher les DLL de Windows que dans Windows, jamais dans le dossier où l'exe a été téléchargé.
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -23,7 +23,7 @@ namespace Alize
 {
     internal static class Programme
     {
-        public const string Version = "0.6.5";
+        public const string Version = "0.6.6";
 
         private const string NomInstance = @"Local\Alize.Instance";
         private const string NomMontrer = @"Local\Alize.Montrer";
@@ -60,7 +60,7 @@ namespace Alize
             {
                 int pid;
                 if (g + 1 < args.Length && int.TryParse(args[g + 1], out pid))
-                    Gardien.Monter(pid, () => new LecteurLhm(true), t => MessageBox.Show(t, "Alizé", MessageBoxButtons.OK, MessageBoxIcon.Warning));
+                    Gardien.Monter(pid, () => new LecteurLhm(LecteurLhm.Quoi.CarteMere), () => new LecteurLhm(LecteurLhm.Quoi.CarteGraphique), t => MessageBox.Show(t, "Alizé", MessageBoxButtons.OK, MessageBoxIcon.Warning));
                 return 0;
             }
 

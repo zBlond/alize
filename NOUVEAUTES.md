@@ -1,2 +1,2 @@
-- Alizé cherche les nouvelles versions dès qu'on l'ouvre, au plus une fois par heure. Lancé avec Windows, il attend toujours 45 secondes.
-- Réglages : un bouton « Chercher maintenant ».
+- Carte graphique NVIDIA, sur une tour : ses ventilos peuvent tourner même au repos. Page Ventilos, « Toujours en marche », puis choisis la vitesse.
+- Quand la carte chauffe, Alizé accélère tout seul. Si les ventilos n'obéissent pas, la carte reprend la main.

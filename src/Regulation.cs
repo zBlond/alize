@@ -14,6 +14,7 @@ namespace Alize
         IList<CapteurTemp> Temperatures { get; }
         IList<CapteurTours> Tours { get; }
         IList<SortieVentilo> Sorties { get; }
+        IList<SortieVentilo> SortiesGraphiques { get; } // à part : elles ne passent pas par la vérification
         DetailsPc Details { get; }
         IList<Disque> Disques { get; }
         EtatBatterie Batterie { get; }
@@ -63,6 +64,13 @@ namespace Alize
         {
             float p = Borner(pourcent, Plancher, 100);
             return new List<PointCourbe> { new PointCourbe(35, p), new PointCourbe(50, p), new PointCourbe(65, p), new PointCourbe(FinFixe, p), new PointCourbe(88, 100) };
+        }
+
+        /// <summary>Carte graphique : la vitesse choisie au repos, puis de plus en plus vite dès qu'elle travaille.</summary>
+        public static List<PointCourbe> Graphique(int pourcent)
+        {
+            float p = Borner(pourcent, Plancher, 100);
+            return new List<PointCourbe> { new PointCourbe(35, p), new PointCourbe(58, p), new PointCourbe(70, Math.Max(p, 60)), new PointCourbe(78, Math.Max(p, 85)), new PointCourbe(83, 100) };
         }
 
         public static IList<PointCourbe> Pour(Mode mode, Reglages r)
@@ -544,6 +552,137 @@ namespace Alize
             }
 
             _reprises = 0;
+        }
+    }
+
+    /// <summary>
+    /// Empêche les ventilos de la carte graphique de s'arrêter au repos. Au moindre doute (température illisible,
+    /// ventilos qui n'obéissent pas), la carte reprend la main : elle sait se refroidir seule.
+    /// </summary>
+    internal sealed class PilotageGraphique
+    {
+        private const float Relance = 5, Patience = 16;
+
+        private readonly IMateriel _mat;
+        private readonly Dictionary<string, float> _applique = new Dictionary<string, float>();
+        private Regulateur _regulateur = new Regulateur();
+        private int _demandee;
+        private float _sansTemperature, _immobile, _prochaine;
+        private bool _note;
+
+        public PilotageGraphique(IMateriel mat)
+        {
+            _mat = mat;
+        }
+
+        /// <summary>Ils n'obéissent pas malgré plusieurs ordres. Oublié dès que l'utilisateur change son réglage.</summary>
+        public bool Refuse { get; private set; }
+
+        public bool Actif { get { return _applique.Count > 0; } }
+
+        public IEnumerable<string> SortiesTenues { get { return _applique.Keys.ToList(); } }
+
+        public float? Applique { get { return _applique.Count == 0 ? (float?)null : _applique.Values.Max(); } }
+
+        /// <summary>« vitesse » : la plus basse voulue, en %. Zéro : la carte décide seule.</summary>
+        public void Tour(int vitesse, float dt)
+        {
+            if (vitesse != _demandee)
+            {
+                _demandee = vitesse;
+                Refuse = false;
+                _immobile = _prochaine = 0;
+            }
+
+            if (vitesse <= 0 || Refuse || _mat.SortiesGraphiques.Count == 0)
+            {
+                RendreTout();
+                return;
+            }
+
+            float? t = Temperature();
+            if (!t.HasValue)
+            {
+                _sansTemperature += dt;
+                if (_sansTemperature >= 5) RendreTout();
+                return;
+            }
+
+            _sansTemperature = 0;
+            bool obeit = Actif && Obeit(), forcer = false;
+            if (obeit || !Actif)
+            {
+                _immobile = 0;
+                _prochaine = Relance;
+                if (obeit && !_note)
+                {
+                    _note = true;
+                    Journal.Ecrire("Ventilos de la carte graphique : ils obéissent");
+                }
+            }
+            else
+            {
+                _immobile += dt;
+                if (_immobile >= Patience)
+                {
+                    RendreTout();
+                    Refuse = true;
+                    Journal.Ecrire("Ventilos de la carte graphique : ils n'obéissent pas, la carte reprend la main");
+                    return;
+                }
+
+                // Un autre logiciel, ou le pilote, a pu passer derrière : on répète l'ordre.
+                forcer = _immobile >= _prochaine;
+                if (forcer) _prochaine += Relance;
+            }
+
+            float commande = (float)Math.Round(_regulateur.Suivant(t.Value, Courbes.Graphique(vitesse), vitesse, dt));
+            foreach (SortieVentilo s in _mat.SortiesGraphiques)
+            {
+                float avant;
+                bool deja = _applique.TryGetValue(s.Id, out avant);
+                bool bout = commande >= 100 || commande <= vitesse;
+                float ecart = Math.Abs(avant - commande);
+                if (deja && !forcer && (ecart < 1 || (ecart < 2 && !bout))) continue;
+                _applique[s.Id] = commande; // avant d'écrire : si l'écriture échoue, on pensera quand même à rendre la main
+                _mat.Regler(s.Id, commande);
+            }
+        }
+
+        /// <summary>
+        /// Ils tournent, et pas nettement moins vite que demandé. Certains pilotes NVIDIA acceptent l'ordre et restent à 30 % :
+        /// une carte qui chauffe ne doit pas rester comme ça.
+        /// </summary>
+        private bool Obeit()
+        {
+            if (!_mat.Tours.Any(x => x.Graphique && x.Tours >= 60)) return false;
+            foreach (SortieVentilo s in _mat.SortiesGraphiques)
+            {
+                float voulu;
+                if (s.Pourcent > 0 && _applique.TryGetValue(s.Id, out voulu) && s.Pourcent < voulu - 15) return false;
+            }
+
+            return true;
+        }
+
+        private float? Temperature()
+        {
+            List<float> t = _mat.Temperatures.Where(c => c.Famille == Famille.CarteGraphique && c.Rang == 0 && c.Nom == "GPU Core" && c.Valeur > 5 && c.Valeur < 115)
+                .Select(c => c.Valeur.Value).ToList();
+            return t.Count == 0 ? (float?)null : t.Max();
+        }
+
+        public void RendreTout()
+        {
+            foreach (string id in _applique.Keys.ToList())
+            {
+                try { _mat.RendreAuBios(id); }
+                catch (Exception e) { Journal.Ecrire("Retour à la carte graphique impossible pour " + id, e); }
+                _applique.Remove(id);
+            }
+
+            _regulateur = new Regulateur();
+            _immobile = _prochaine = 0;
         }
     }
 }

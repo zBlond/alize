@@ -100,6 +100,11 @@ namespace Alize
         public readonly List<VentiloSimule> Ventilos = new List<VentiloSimule>();
         public readonly List<string> Ecritures = new List<string>();
         public float PlusPetiteCommande = 100;
+        public float? CommandeGraphique;   // null : la carte décide
+        public bool GraphiqueSourd;        // dit oui, mais ses ventilos ne démarrent pas
+        public float? GraphiqueCoince;     // tourne toujours à cette vitesse, quoi qu'on demande
+        public bool SansReglageGraphique, SansGpu;
+        public float ToursGraphique;
 
         public MaterielSimule(bool tempsReel, int sorties = 6)
         {
@@ -110,6 +115,7 @@ namespace Alize
             Temperatures = new List<CapteurTemp>();
             Tours = new List<CapteurTours>();
             Sorties = new List<SortieVentilo>();
+            SortiesGraphiques = new List<SortieVentilo>();
             Details = new DetailsPc();
             Disques = new List<Disque>
             {
@@ -161,6 +167,7 @@ namespace Alize
         public IList<CapteurTemp> Temperatures { get; private set; }
         public IList<CapteurTours> Tours { get; private set; }
         public IList<SortieVentilo> Sorties { get; private set; }
+        public IList<SortieVentilo> SortiesGraphiques { get; private set; }
         public DetailsPc Details { get; private set; }
         public IList<Disque> Disques { get; private set; }
         public EtatBatterie Batterie { get; set; }
@@ -214,6 +221,9 @@ namespace Alize
             if (_sansDetails) Details = new DetailsPc();
             Gpu += (viseGpu - Gpu) * (1 - (float)Math.Exp(-dt / 14));
             if (CpuForce.HasValue) Cpu = CpuForce.Value;
+            float viseTours = CommandeGraphique.HasValue && !GraphiqueSourd ? 31 * (GraphiqueCoince ?? CommandeGraphique.Value) : Gpu > 50 ? 1240 : 0;
+            ToursGraphique += (viseTours - ToursGraphique) * (1 - (float)Math.Exp(-dt / 1.5));
+            if (ToursGraphique < 40) ToursGraphique = 0;
         }
 
         public void Lire()
@@ -233,7 +243,7 @@ namespace Alize
                 t.Add(Temp("/intelcpu/0/temperature/6", "CPU Package", Infos.Processeur, Famille.Processeur, Cpu + bruit));
             }
 
-            t.Add(Temp("/gpu-nvidia/0/temperature/0", "GPU Core", Infos.CarteGraphique, Famille.CarteGraphique, Gpu));
+            if (!SansGpu) t.Add(Temp("/gpu-nvidia/0/temperature/0", "GPU Core", Infos.CarteGraphique, Famille.CarteGraphique, Gpu));
             t.Add(Temp("/lpc/it8689e/0/temperature/0", "Temperature #1", "ITE IT8689E", Famille.CarteMere, 34 + bruit * 0.4f));
             t.Add(Temp("/lpc/it8689e/0/temperature/1", "Temperature #2", "ITE IT8689E", Famille.CarteMere, 45));
             t.Add(Temp("/lpc/it8689e/0/temperature/2", "Temperature #3", "ITE IT8689E", Famille.CarteMere, Cpu - 1));
@@ -247,8 +257,10 @@ namespace Alize
                 tours.Add(new CapteurTours { Id = "/lpc/it8689e/0/fan/" + i, Nom = "Fan #" + (i + 1), Tours = (float)Math.Round(Ventilos[i].Tours + bruit * 14) });
             for (int i = Ventilos.Count; i < _commandes.Length; i++)
                 tours.Add(new CapteurTours { Id = "/lpc/it8689e/0/fan/" + i, Nom = "Fan #" + (i + 1), Tours = 0 });
-            tours.Add(new CapteurTours { Id = "/gpu-nvidia/0/fan/1", Nom = "Carte graphique", Tours = Gpu > 50 ? 1240 : 0, Graphique = true });
+            tours.Add(new CapteurTours { Id = "/gpu-nvidia/0/fan/1", Nom = "Carte graphique", Tours = (float)Math.Round(ToursGraphique), Graphique = true });
             Tours = tours;
+            SortiesGraphiques = SansReglageGraphique ? new List<SortieVentilo>()
+                : new List<SortieVentilo> { new SortieVentilo { Id = "/gpu-nvidia/0/control/1", Nom = "GPU Fan", Pourcent = (float)Math.Round(ToursGraphique / 31) } };
 
             Sorties = _commandes.Select((c, i) => new SortieVentilo
             {
@@ -270,6 +282,13 @@ namespace Alize
 
         public void Regler(string idSortie, float pourcent)
         {
+            if (SortieVentilo.EstGraphique(idSortie))
+            {
+                CommandeGraphique = pourcent;
+                Ecritures.Add("carte=" + Math.Round(pourcent));
+                return;
+            }
+
             int i = Indice(idSortie);
             _commandes[i] = pourcent;
             PlusPetiteCommande = Math.Min(PlusPetiteCommande, pourcent);
@@ -278,6 +297,13 @@ namespace Alize
 
         public void RendreAuBios(string idSortie)
         {
+            if (SortieVentilo.EstGraphique(idSortie))
+            {
+                CommandeGraphique = null;
+                Ecritures.Add("carte=auto");
+                return;
+            }
+
             int i = Indice(idSortie);
             _commandes[i] = null;
             Ecritures.Add(i + "=bios");
@@ -286,6 +312,7 @@ namespace Alize
         public void Fermer()
         {
             for (int i = 0; i < _commandes.Length; i++) _commandes[i] = null;
+            CommandeGraphique = null;
         }
     }
 

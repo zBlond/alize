@@ -202,6 +202,14 @@ namespace Alize.Essais
             };
             i.Details = etat == "vide" ? new DetailsPc() : new DetailsPc { ChargeCpu = 100, WattsCpu = 253, ChargeGpu = 100, WattsGpu = 320, MemoireGpu = 11.8f, MemoireGpuTotale = 12 };
             i.Ventilos = r.Ventilos.Select((v, k) => new VueVentilo { Id = v.Id, Nom = v.Nom, Tours = k == 1 && etat == "chaud" ? 0 : 1790, Pourcent = 99, Etat = k == 1 && etat == "chaud" ? EtatVentilo.Arrete : v.Repond ? EtatVentilo.Regle : EtatVentilo.NeRepondPas }).ToList();
+            if (etat != "vide")
+            {
+                i.GraphiqueReglable = true;
+                i.GraphiqueRefuse = etat == "chaud";
+                r.GraphiqueEnMarche = etat == "chaud" || etat == "plein";
+                i.Ventilos.Add(new VueVentilo { Id = "graphique", Nom = Langue.T("Carte graphique"), Tours = etat == "plein" ? 1240 : 0, Pourcent = r.GraphiqueEnMarche ? 40 : (float?)null, Etat = r.GraphiqueEnMarche ? EtatVentilo.Regle : EtatVentilo.Carte, Graphique = true });
+            }
+
             if (etat == "plein") i.Disques = Enumerable.Range(0, 5).Select(k => new Disque { Nom = "Samsung SSD 990 PRO with Heatsink 4TB", Temperature = 55, Vie = 100 }).ToList();
             else if (etat != "vide") i.Disques.Add(new Disque { Nom = "SSD NVMe 1 To", Temperature = 44, Vie = 97 });
             i.CapteursCarteMere = Enumerable.Range(1, 6).Select(k => new CapteurTemp { Id = "t" + k, Nom = "Temperature #" + k, Valeur = 30 + k }).ToList();

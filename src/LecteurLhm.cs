@@ -8,11 +8,13 @@ namespace Alize
 {
     /// <summary>
     /// Lit et règle le vrai matériel avec LibreHardwareMonitor (licence MPL 2.0).
-    /// Les ventilos de la carte graphique sont seulement affichés : son pilote les gère déjà bien.
+    /// Les ventilos de la carte graphique sont laissés à son pilote, sauf si l'utilisateur veut qu'ils tournent toujours (NVIDIA seulement).
     /// </summary>
     internal sealed class LecteurLhm : IMateriel
     {
-        private readonly bool _cartemereSeule;
+        internal enum Quoi { Tout, CarteMere, CarteGraphique }
+
+        private readonly Quoi _quoi;
         private readonly Dictionary<string, ISensor> _reglables = new Dictionary<string, ISensor>();
         private Computer _pc;
         private readonly HashSet<string> _pannes = new HashSet<string>(); // déjà notées dans le journal
@@ -20,13 +22,14 @@ namespace Alize
         private bool _aBatterie;
         private float? _capacite;
 
-        public LecteurLhm(bool carteMereSeule = false)
+        public LecteurLhm(Quoi quoi = Quoi.Tout)
         {
-            _cartemereSeule = carteMereSeule;
+            _quoi = quoi;
             Infos = new InfosPc();
             Temperatures = new List<CapteurTemp>();
             Tours = new List<CapteurTours>();
             Sorties = new List<SortieVentilo>();
+            SortiesGraphiques = new List<SortieVentilo>();
             Details = new DetailsPc();
             Disques = new List<Disque>();
         }
@@ -35,6 +38,7 @@ namespace Alize
         public IList<CapteurTemp> Temperatures { get; private set; }
         public IList<CapteurTours> Tours { get; private set; }
         public IList<SortieVentilo> Sorties { get; private set; }
+        public IList<SortieVentilo> SortiesGraphiques { get; private set; }
         public DetailsPc Details { get; private set; }
         public IList<Disque> Disques { get; private set; }
         public EtatBatterie Batterie { get; private set; }
@@ -48,11 +52,11 @@ namespace Alize
             // Chaque famille s'ouvre à part : si l'une plante, les autres marchent quand même.
             _pc = new Computer(new ReglagesPrudents());
             _pc.Open();
-            Essayer("la carte mère", () => _pc.IsMotherboardEnabled = true);
-            if (!_cartemereSeule)
+            if (_quoi != Quoi.CarteGraphique) Essayer("la carte mère", () => _pc.IsMotherboardEnabled = true);
+            if (_quoi != Quoi.CarteMere) Essayer("la carte graphique", () => _pc.IsGpuEnabled = true);
+            if (_quoi == Quoi.Tout)
             {
                 Essayer("le processeur", () => _pc.IsCpuEnabled = true);
-                Essayer("la carte graphique", () => _pc.IsGpuEnabled = true);
                 Essayer("le stockage", () => _pc.IsStorageEnabled = true);
                 Essayer("la batterie", () =>
                 {
@@ -84,18 +88,20 @@ namespace Alize
             var temperatures = new List<CapteurTemp>();
             var tours = new List<CapteurTours>();
             var sorties = new List<SortieVentilo>();
+            var graphiques = new List<SortieVentilo>();
             var details = new DetailsPc();
             var disques = new List<Disque>();
 
             foreach (IHardware materiel in _pc.Hardware)
             {
                 IHardware h = materiel;
-                Essayer(h.Name, () => LireMateriel(h, stockage, temperatures, tours, sorties, details, disques));
+                Essayer(h.Name, () => LireMateriel(h, stockage, temperatures, tours, sorties, graphiques, details, disques));
             }
 
             Temperatures = temperatures;
             Tours = tours;
             Sorties = sorties;
+            SortiesGraphiques = graphiques;
             Details = details;
             Disques = disques;
             if (_aBatterie) Essayer("la batterie", LireBatterie);
@@ -127,7 +133,7 @@ namespace Alize
         }
 
         private void LireMateriel(IHardware h, bool stockage, List<CapteurTemp> temperatures, List<CapteurTours> tours, List<SortieVentilo> sorties,
-            DetailsPc details, List<Disque> disques)
+            List<SortieVentilo> graphiques, DetailsPc details, List<Disque> disques)
         {
             switch (h.HardwareType)
             {
@@ -169,6 +175,15 @@ namespace Alize
 
                     foreach (ISensor s in h.Sensors.Where(s => s.SensorType == SensorType.Fan))
                         tours.Add(new CapteurTours { Id = s.Identifier.ToString(), Nom = "Carte graphique", Tours = s.Value, Graphique = true });
+
+                    if (h.HardwareType != HardwareType.GpuNvidia) break;
+                    foreach (ISensor s in h.Sensors.Where(s => s.SensorType == SensorType.Control && s.Control != null))
+                    {
+                        string id = s.Identifier.ToString();
+                        graphiques.Add(new SortieVentilo { Id = id, Nom = s.Name, Pourcent = s.Value });
+                        _reglables[id] = s;
+                    }
+
                     break;
 
                 case HardwareType.Battery:
@@ -293,6 +308,12 @@ namespace Alize
             ISensor s;
             if (!_reglables.TryGetValue(idSortie, out s) || s.Control == null) return;
             IControl c = s.Control;
+            if (SortieVentilo.EstGraphique(idSortie))
+            {
+                c.SetDefault(); // vaut aussi pour le gardien, qui rend une carte prise par l'appli disparue
+                return;
+            }
+
             if (c.ControlMode != ControlMode.Software) return; // jamais pris, donc rien à rendre
 
             // La bibliothèque abandonne sans prévenir si un autre logiciel occupe la puce à cet instant.

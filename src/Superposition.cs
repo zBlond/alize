@@ -56,7 +56,7 @@ namespace Alize
                 l.Add(new Case { Nom = f == Famille.Processeur ? Langue.T("Processeur") : Langue.T("Graphique"), Valeur = Francais.Degres(m.Valeur), Couleur = Theme.PourTemperature(m.Valeur, f) });
             }
 
-            List<VueVentilo> v = i.Ventilos.Where(x => x.Etat != EtatVentilo.Carte && x.Pourcent.HasValue).ToList();
+            List<VueVentilo> v = i.Ventilos.Where(x => !x.Graphique && x.Pourcent.HasValue).ToList();
             if (v.Count > 0) l.Add(new Case { Nom = Langue.T("Ventilos"), Valeur = Math.Round(v.Max(x => x.Pourcent.Value)) + Langue.T(" %"), Couleur = v.Any(x => x.Etat == EtatVentilo.Arrete) ? Theme.Alerte : Theme.Texte });
             return l;
         }

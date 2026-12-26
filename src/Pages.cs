@@ -445,6 +445,11 @@ namespace Alize
         private readonly Interrupteur _jeu, _nuit;
         private readonly Bouton _modeJeu, _parJeu, _debut, _fin;
         private readonly Reglette _mini;
+        private readonly Carte _carte;       // carte graphique : cachée quand ses ventilos ne se règlent pas
+        private readonly Libelle _titreCarte, _toursCarte, _noteCarte;
+        private readonly Interrupteur _enMarche;
+        private readonly Reglette _vitesseCarte;
+        private bool _carteReglable, _carteRefuse;
         private Mode _mode;
 
         public Action Modifie, Verifier, UtiliserPerso, ParJeu;
@@ -454,6 +459,7 @@ namespace Alize
         {
             _r = r;
             _mes = AjouterCarte();
+            _carte = AjouterCarte();
             _courbe = AjouterCarte();
             _auto = AjouterCarte();
 
@@ -465,6 +471,20 @@ namespace Alize
             _enteteSource = Ajouter(Libelle.Second(Langue.T("Suit la température"), 13));
             _enteteGere = Ajouter(Libelle.Second(Langue.T("Réglé par Alizé"), 13));
             _enteteGere.Horizontal = StringAlignment.Far;
+
+            _titreCarte = Ajouter(Libelle.Titre(Langue.T("Carte graphique")));
+            _toursCarte = Ajouter(Libelle.Second(""));
+            _toursCarte.Horizontal = StringAlignment.Far;
+            _enMarche = Ajouter(new Interrupteur(Langue.T("Toujours en marche"), Langue.T("Coupé : la carte décide seule, et arrête ses ventilos quand elle est froide."), v =>
+            {
+                _r.GraphiqueEnMarche = v;
+                Modifie();
+                MontrerCarte();
+            }));
+            _vitesseCarte = Ajouter(new Reglette(Langue.T("Vitesse au repos"), (int)Courbes.Plancher, 100, 5, Langue.T(" %"), Langue.T("Sous 30 %, un ventilo peut caler : Alizé ne descend pas plus bas."), v => { _r.VitesseGraphique = v; Modifie(); }));
+            _noteCarte = Ajouter(Libelle.Second("", 13));
+            _noteCarte.Lignes = true;
+            _noteCarte.Couleur = () => _carteRefuse && _r.GraphiqueEnMarche ? Theme.Alerte : Theme.Secondaire;
 
             _titreCourbe = Ajouter(Libelle.Titre(Langue.T("Mode Perso")));
             _cible = Ajouter(new Segments(Langue.T("Tous")));
@@ -504,6 +524,9 @@ namespace Alize
             _jeu.Poser(_r.ModeJeu);
             _nuit.Poser(_r.ModeNuit);
             _mini.Nombre = _r.VitesseMini;
+            _enMarche.Poser(_r.GraphiqueEnMarche);
+            _vitesseCarte.Nombre = _r.VitesseGraphique;
+            MontrerCarte();
             Etats();
             MontrerCourbe();
         }
@@ -522,6 +545,16 @@ namespace Alize
             _jeu.Actif = _parJeu.Actif = _nuit.Actif = _mini.Actif = reglables;
             if (!reglables) _modeJeu.Actif = _debut.Actif = _fin.Actif = false;
             if (Scene != null) Scene.Reorganiser();
+        }
+
+        private void MontrerCarte()
+        {
+            _carte.Visible = _carteReglable;
+            foreach (Element e in new Element[] { _titreCarte, _toursCarte, _enMarche, _vitesseCarte, _noteCarte }) e.Visible = _carteReglable;
+            _vitesseCarte.Actif = _r.GraphiqueEnMarche;
+            _noteCarte.Texte = !_r.GraphiqueEnMarche ? Langue.T("Au repos, ta carte arrête ses ventilos exprès, pour le silence.")
+                : _carteRefuse ? Langue.T("Ils n'obéissent pas, la carte a repris la main. Change la vitesse pour réessayer.")
+                : Langue.T("Quand la carte chauffe, Alizé accélère tout seul.");
         }
 
         private void ChoisirModeJeu()
@@ -698,6 +731,16 @@ namespace Alize
 
         public override void Montrer(Instantane i)
         {
+            VueVentilo carte = i.Ventilos.FirstOrDefault(k => k.Graphique);
+            _toursCarte.Texte = carte == null ? "" : carte.Tours > 0 ? Francais.Tours(carte.Tours) : Langue.T("Au repos");
+            if (_carteReglable != i.GraphiqueReglable || _carteRefuse != i.GraphiqueRefuse)
+            {
+                _carteReglable = i.GraphiqueReglable;
+                _carteRefuse = i.GraphiqueRefuse;
+                MontrerCarte();
+                if (Scene != null && Scene.PageOuverte == this) Scene.Reorganiser();
+            }
+
             int avant = _vitesses.Nombre;
             _vitesses.Montrer(i.Ventilos.Where(k => k.Etat != EtatVentilo.Carte && _r.Ventilos.Any(m => m.Id == k.Id && m.Repond)).ToList());
             if (_mode != i.Mode || avant != _vitesses.Nombre)
@@ -761,6 +804,20 @@ namespace Alize
 
             _mes.Zone = new RectangleF(x, y, l, yl);
             y += yl + D(Ecart);
+
+            // Carte graphique : l'interrupteur et son explication à gauche, la vitesse à droite
+            if (_carteReglable)
+            {
+                _titreCarte.Zone = new RectangleF(gx, y + D(HautCarte), D(200), D(Titre));
+                _toursCarte.Zone = new RectangleF(droite - D(160), y + D(HautCarte), D(160), D(Titre));
+                float yg = y + D(HautCarte + Titre + 4), lm = etroit ? l - 2 * D(Cote) : (l - 2 * D(Cote) - D(40)) / 2;
+                _enMarche.Zone = new RectangleF(gx, yg, lm, D(34));
+                _noteCarte.Zone = new RectangleF(gx, yg + D(36), lm, D(38));
+                _vitesseCarte.Zone = new RectangleF(etroit ? gx : gx + lm + D(40), etroit ? yg + D(80) : yg + D(4), lm, D(54));
+                float hg = yg - y + D(etroit ? 80 + 54 : 74) + D(12);
+                _carte.Zone = new RectangleF(x, y, l, hg);
+                y += hg + D(Ecart);
+            }
 
             // Courbe et réglages automatiques
             float lc = etroit ? l : (float)Math.Round((l - D(Ecart)) * 0.64f), la = etroit ? l : l - lc - D(Ecart);

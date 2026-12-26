@@ -30,6 +30,8 @@ namespace Alize
         private volatile bool _annulerVerification;
         private IMateriel _mat;
         private Pilotage _pilotage;
+        private PilotageGraphique _graphique;
+        private List<string> _declarees = new List<string>(); // prises notées dans la trace de session
         private Reglages _reglages;
         private bool _pret;
         private bool _veille;
@@ -168,7 +170,7 @@ namespace Alize
             Ordonner(() =>
             {
                 if (_essai != null) _essai.Interrompre();
-                _pilotage.RendreTout();
+                RendreVentilos();
                 _veille = true;
                 _finVeille = DateTime.MaxValue;
                 fait.Set();
@@ -197,6 +199,7 @@ namespace Alize
                 _frais = new ModeFrais(_mat.Puissance, Dossiers.Frais);
                 _mat.Ouvrir();
                 _pilotage = new Pilotage(_mat);
+                _graphique = new PilotageGraphique(_mat);
                 _redemarrer = _surveiller && Session.PlantageDepuisDemarrage();
                 Historique.Charger(DateTime.UtcNow);
                 _etatPoussiere = _poussiere.Evaluer();
@@ -242,7 +245,7 @@ namespace Alize
                     if (erreurs == 5)
                     {
                         _erreur = "Les capteurs ne répondent plus. Le BIOS a repris les ventilos.";
-                        try { _pilotage.RendreTout(); }
+                        try { RendreVentilos(); }
                         catch (Exception e2) { Journal.Ecrire("Retour au BIOS", e2); }
                     }
                 }
@@ -256,7 +259,7 @@ namespace Alize
             try
             {
                 if (_essai != null) _essai.Interrompre();
-                _pilotage.RendreTout();
+                RendreVentilos();
                 _mat.Fermer();
             }
             catch (Exception e)
@@ -268,6 +271,12 @@ namespace Alize
             Bilan b = _partie.Terminer(DateTime.UtcNow);
             if (b != null) Parties.Ajouter(_parties, b);
             Session.Effacer();
+        }
+
+        private void RendreVentilos()
+        {
+            _pilotage.RendreTout();
+            _graphique.RendreTout();
         }
 
         private void RendreFrais()
@@ -374,19 +383,30 @@ namespace Alize
         private void Piloter(float dt)
         {
             // Une vérification faite sur une autre carte mère ne vaut plus rien.
-            if (_effectif != Mode.Bios && !EstVerifie())
-            {
-                _pilotage.RendreTout();
-                return;
-            }
+            bool boitier = _effectif != Mode.Bios && EstVerifie();
+            int graphique = _reglages.Portable || !_reglages.GraphiqueEnMarche ? 0 : _reglages.VitesseGraphique;
 
-            bool avant = _pilotage.Actif;
-            if (_surveiller && !avant && _effectif != Mode.Bios)
-                Session.Commencer(_reglages.Ventilos.Where(v => v.Repond && v.Gere).Select(v => v.Id));
+            // On note ce qu'on va prendre avant de le prendre : si l'appli tombe, le gardien sait quoi remettre.
+            var voulues = new List<string>();
+            if (boitier) voulues.AddRange(_reglages.Ventilos.Where(v => v.Repond && v.Gere).Select(v => v.Id));
+            if (graphique > 0) voulues.AddRange(_mat.SortiesGraphiques.Select(s => s.Id));
+            Declarer(voulues.Union(_pilotage.SortiesTenues).Union(_graphique.SortiesTenues).ToList());
 
-            _pilotage.Tour(_reglages, _effectif, dt);
-            if (_surveiller && _effectif != Mode.Bios && _pilotage.Actif) Gardien.Assurer();
-            if (_surveiller && avant && !_pilotage.Actif) Session.Effacer();
+            if (boitier || _effectif == Mode.Bios) _pilotage.Tour(_reglages, _effectif, dt);
+            else _pilotage.RendreTout();
+            _graphique.Tour(graphique, dt);
+
+            bool actif = _pilotage.Actif || _graphique.Actif;
+            if (_surveiller && actif) Gardien.Assurer();
+            if (!actif && voulues.Count == 0) Declarer(voulues);
+        }
+
+        private void Declarer(List<string> prises)
+        {
+            if (!_surveiller || prises.SequenceEqual(_declarees)) return;
+            _declarees = prises;
+            if (prises.Count == 0) Session.Effacer();
+            else Session.Commencer(prises);
         }
 
         private bool EstVerifie()
@@ -416,7 +436,7 @@ namespace Alize
             if (_reglages.Portable) return; // jamais sur un portable, même si l'interface se trompe
             FinirReperage();
             if (_essai != null) _essai.Interrompre();
-            _pilotage.RendreTout();
+            RendreVentilos();
             _verification = true;
             _avancement = 0;
             Publier();
@@ -440,6 +460,7 @@ namespace Alize
             }
 
             if (_surveiller) Session.Effacer();
+            _declarees = new List<string>();
             _verification = false;
 
             if (resultat.Terminee)
@@ -555,6 +576,8 @@ namespace Alize
                 i.Carte = Signature();
                 i.Verifie = EstVerifie();
                 i.NombreReglables = _reglages.Ventilos.Count(v => v.Repond);
+                i.GraphiqueReglable = !_reglages.Portable && _mat.SortiesGraphiques.Count > 0;
+                i.GraphiqueRefuse = _graphique.Refuse;
                 i.Ventilos = VoirVentilos(i.Verifie);
                 i.VerificationEnCours = _verification;
                 i.Avancement = _avancement;
@@ -628,14 +651,16 @@ namespace Alize
                     Id = "graphique",
                     Nom = Langue.T("Carte graphique"),
                     Tours = graphiques.Max(t => t.Tours.Value),
-                    Etat = EtatVentilo.Carte
+                    Pourcent = _graphique.Applique,
+                    Etat = _graphique.Actif ? EtatVentilo.Regle : EtatVentilo.Carte,
+                    Graphique = true
                 });
             return vues;
         }
 
         private static float Moyenne(List<VueVentilo> vues)
         {
-            List<VueVentilo> v = vues.Where(x => x.Etat != EtatVentilo.Carte).ToList();
+            List<VueVentilo> v = vues.Where(x => !x.Graphique).ToList();
             if (v.Count == 0) return 0.35f;
             return Courbes.Borner(v.Average(x => x.Pourcent.HasValue ? x.Pourcent.Value / 100f : Math.Min(1f, (x.Tours ?? 0) / 2000f)), 0, 1);
         }
@@ -708,6 +733,10 @@ namespace Alize
             foreach (CapteurTours t in _mat.Tours)
                 s.AppendLine("  " + t.Nom + " : " + Nombre(t.Tours) + " tr/min");
             s.AppendLine();
+            s.AppendLine("Ventilos de la carte graphique : " + (_mat.SortiesGraphiques.Count == 0 ? "pas réglables" : _mat.SortiesGraphiques.Count + " réglable(s), "
+                + (!_reglages.GraphiqueEnMarche ? "la carte décide" : "toujours en marche à " + _reglages.VitesseGraphique + " %, "
+                    + (_graphique.Refuse ? "ils n'obéissent pas" : _graphique.Actif ? "ordre donné : " + Nombre(_graphique.Applique) + " %" : "pas encore pris"))
+                + string.Concat(_mat.SortiesGraphiques.Select(x => ", lu : " + Nombre(x.Pourcent) + " %").ToArray())));
             s.AppendLine("Prises réglables annoncées : " + _mat.Sorties.Count);
             if (EstVerifie())
                 foreach (ReglageVentilo v in _reglages.Ventilos)
@@ -832,7 +861,7 @@ namespace Alize
             }
         }
 
-        public static void Monter(int processus, Func<IMateriel> fabrique, Action<string> prevenir)
+        public static void Monter(int processus, Func<IMateriel> fabrique, Func<IMateriel> fabriqueGraphique, Action<string> prevenir)
         {
             try
             {
@@ -843,9 +872,37 @@ namespace Alize
                 // Déjà terminé : on vérifie quand même la trace.
             }
 
-            List<string> tenues = Session.Lire(processus);
-            if (tenues == null || tenues.Count == 0) return;
+            List<string> toutes = Session.Lire(processus);
+            if (toutes == null || toutes.Count == 0) return;
+            List<string> tenues = toutes.Where(id => !SortieVentilo.EstGraphique(id)).ToList(), graphiques = toutes.Where(SortieVentilo.EstGraphique).ToList();
 
+            if (tenues.Count > 0) MettreAFond(tenues, fabrique);
+            try
+            {
+                if (graphiques.Count > 0) RendreCarte(graphiques, fabriqueGraphique);
+            }
+            catch (Exception e)
+            {
+                Journal.Ecrire("Retour à la carte graphique", e);
+            }
+
+            Session.Effacer();
+            if (tenues.Count > 0)
+                prevenir(Langue.T("Alizé s'est arrêté brutalement. Par sécurité, les ventilos tournent à fond.\n\nRedémarre le PC pour revenir à la normale."));
+        }
+
+        /// <summary>La carte graphique sait se refroidir seule : on lui rend la main au lieu de la mettre à fond.</summary>
+        private static void RendreCarte(List<string> graphiques, Func<IMateriel> fabrique)
+        {
+            Journal.Ecrire("Alizé s'est arrêté brutalement, la carte graphique reprend ses ventilos");
+            IMateriel carte = fabrique();
+            carte.Ouvrir();
+            foreach (string id in graphiques) carte.RendreAuBios(id);
+            carte.Fermer();
+        }
+
+        private static void MettreAFond(List<string> tenues, Func<IMateriel> fabrique)
+        {
             Journal.Ecrire("Alizé s'est arrêté brutalement, les ventilos passent à fond");
             IMateriel mat = fabrique();
             mat.Ouvrir();
@@ -858,8 +915,6 @@ namespace Alize
 
             // Volontairement pas de mat.Fermer() : il rendrait les anciennes vitesses.
             Session.NoterPlantage();
-            Session.Effacer();
-            prevenir(Langue.T("Alizé s'est arrêté brutalement. Par sécurité, les ventilos tournent à fond.\n\nRedémarre le PC pour revenir à la normale."));
         }
     }
 }
