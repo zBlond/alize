@@ -12,12 +12,12 @@ using System.Runtime.InteropServices;
 namespace Alize
 {
     /// <summary>
-    /// Zoom de l'interface : celui de Windows, multiplié par celui de la fenêtre.
-    /// Une fenêtre plus large agrandit tout. Une fenêtre basse ne réduit rien.
+    /// Zoom de l'interface : celui de Windows, multiplié par celui de la fenêtre. La même règle que Plein Régime, pour que
+    /// deux fenêtres de même taille montrent les mêmes textes et les mêmes boutons.
     /// </summary>
     internal static class Echelle
     {
-        public const float LargeurBase = 1040f;
+        public const int Largeur = 1180, Hauteur = 800; // la fenêtre où tout est à 100 %, sa taille de départ
         public static float Ecran = 1f;
         public static float Fenetre = 1f;
         public static float Taille = 1f; // choisie dans les réglages, de 90 à 120 %
@@ -40,12 +40,17 @@ namespace Alize
             using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) Ecran = Math.Max(1f, g.DpiX / 96f);
         }
 
-        /// <summary>Renvoie vrai si le zoom change. On avance par pas de 5 % pour ne pas tout redessiner à chaque pixel.</summary>
-        public static bool Adapter(int largeurFenetre)
+        /// <summary>
+        /// Une fenêtre plus grande agrandit tout, dans les deux sens ; une fenêtre basse ne réduit rien, la page défile.
+        /// Renvoie vrai si le zoom change. On avance par pas de 2 % pour ne pas tout redessiner à chaque pixel.
+        /// </summary>
+        public static bool Adapter(int largeur, int hauteur)
         {
-            float z = Math.Min(1.8f, Math.Max(1f, largeurFenetre / (LargeurBase * Ecran))) * Taille;
-            if (Taille > 1) z = Math.Min(z, Math.Max(1f, largeurFenetre / (640f * Ecran))); // toute la largeur doit rester visible
-            z = (float)Math.Floor(z * 20 + 0.001f) / 20f;
+            float x = largeur / Ecran, y = hauteur / Ecran;
+            float z = Math.Min(1.6f, Math.Max(0.85f, Math.Min(x / Largeur, Math.Max(1f, y / Hauteur)))) * Taille;
+            // Toute la largeur doit rester visible. Sous 1000 points, les pages passent en une colonne et demandent moins de place.
+            z = Math.Max(0.76f, Math.Min(z, x / (x >= 1000 ? 1000f : 640f)));
+            z = (float)Math.Floor(z * 50 + 0.01f) / 50f;
             if (Math.Abs(z - Fenetre) < 0.001f) return false;
             Fenetre = z;
             Police.Vider();
@@ -93,19 +98,21 @@ namespace Alize
 
         public static Color Vif { get { return CouleurVive(Couleur); } }
 
-        /// <summary>Fond d'un élément choisi : la couleur vive sur un gris foncé, dosée pour que le texte blanc se lise toujours bien.</summary>
-        public static Color Teinte
+        /// <summary>Fond d'un élément choisi.</summary>
+        public static Color Teinte { get { return Doser(Transparent ? 0.32f : 0.50f); } }
+
+        /// <summary>Fond du bouton principal : la même matière, plus soutenue.</summary>
+        public static Color TeinteForte { get { return Doser(0.62f); } }
+
+        /// <summary>La couleur vive sur un gris foncé, dosée pour que le texte blanc se lise toujours bien.</summary>
+        private static Color Doser(float dose)
         {
-            get
+            Color v = Vif;
+            while (true)
             {
-                Color v = Vif;
-                float dose = Transparent ? 0.32f : 0.50f;
-                while (true)
-                {
-                    Color c = Color.FromArgb((int)Math.Round(29 + (v.R - 29) * dose), (int)Math.Round(30 + (v.G - 30) * dose), (int)Math.Round(34 + (v.B - 34) * dose));
-                    if (dose < 0.12f || Contraste(Texte, c) >= 5) return c;
-                    dose -= 0.01f;
-                }
+                Color c = Color.FromArgb((int)Math.Round(29 + (v.R - 29) * dose), (int)Math.Round(30 + (v.G - 30) * dose), (int)Math.Round(34 + (v.B - 34) * dose));
+                if (dose < 0.12f || Contraste(Texte, c) >= 5) return c;
+                dose -= 0.01f;
             }
         }
 

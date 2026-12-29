@@ -53,7 +53,7 @@ namespace Alize.Essais
                     Essayer(portable, theme);
             Theme.Portable = false;
             Theme.Appliquer(new Reglages());
-            Echelle.Adapter((int)Echelle.LargeurBase);
+            Echelle.Adapter(Echelle.Largeur, Echelle.Hauteur);
         }
 
         private static void Essayer(bool portable, string theme)

@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Reflection;
 
 namespace Alize.Essais
@@ -63,7 +64,8 @@ namespace Alize.Essais
             Essai("Import des réglages", EssaiImport);
             Essai("Portable", EssaiPortable);
             Essai("Langue", EssaiLangue);
-            Essai("Ancien nom", EssaiAncienNom);
+            Essai("Sauvegarde des réglages", EssaiSauvegarde);
+            Essai("Zoom de la fenêtre", EssaiEchelle);
             Essai("Vitre", EssaiVitre);
             Essai("Sons", EssaiSons);
             Essai("Courbe de l'historique", EssaiCourbeUnique);
@@ -1451,43 +1453,117 @@ namespace Alize.Essais
             Verifier("Réglages de la 0.1 : relus, et exportables ensuite", ancien.Mode == 2 && ancien.Theme == "transparent" && ancien.Taille == 100 && ancien.Sons && Reglages.Importer(f) != null);
         }
 
-        /// <summary>L'appli s'appelait Souffle : ses réglages et ses mesures doivent suivre, une seule fois.</summary>
-        private static void EssaiAncienNom()
+        /// <summary>Coupure, fichier abîmé, disque plein : les réglages ne se perdent jamais.</summary>
+        private static void EssaiSauvegarde()
         {
-            string avant = AncienNom.Donnees, ici = Dossiers.Donnees;
-            AncienNom.Donnees = Path.Combine(ici, "ancien");
-            Dossiers.Donnees = Path.Combine(ici, "nouveau");
+            string f = Path.Combine(Dossiers.Donnees, "garde", "reglages.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(f));
+            Func<int, Reglages> avec = s => new Reglages { SeuilAlerte = s, TypePc = 1 };
+            avec(70).Enregistrer(f);
+            avec(71).Enregistrer(f);
+            Verifier("Une version de secours reste à côté", Reglages.Lire(f).SeuilAlerte == 71 && File.Exists(Fichiers.Secours(f)) && !File.Exists(Fichiers.Nouveau(f)));
+
+            byte[] bon = File.ReadAllBytes(f);
+            foreach (int reste in new[] { 0, 1, bon.Length / 2, bon.Length - 1 })
+            {
+                File.WriteAllBytes(f, bon.Take(reste).ToArray());
+                Verifier("Fichier coupé à " + reste + " octets : rien n'est perdu", (Reglages.Lire(f).SeuilAlerte == 70 || reste == bon.Length - 1 && Reglages.Lire(f).SeuilAlerte == 71) && !Reglages.Lire(f).Perdus); // il ne manque que l'accolade : certains lecteurs s'en passent
+            }
+
+            File.WriteAllBytes(f, new byte[bon.Length]);
+            Verifier("Fichier rempli de zéros : le secours est repris", Reglages.Lire(f).SeuilAlerte == 70);
+            File.Delete(f);
+            Verifier("Fichier disparu : le secours est repris", Reglages.Lire(f).SeuilAlerte == 70);
+            File.WriteAllBytes(f, new byte[3]);
+            Fichiers.Reparer<Reglages>(f);
+            Verifier("Réparé au lancement, sans abîmer le secours", Reglages.Lire(f).SeuilAlerte == 70 && Fichiers.LireJson<Reglages>(Fichiers.Secours(f), false).SeuilAlerte == 70 && File.Exists(Fichiers.Illisible(f)));
+
+            // Coupée juste avant de mettre la nouvelle version en place, puis pendant qu'elle l'écrivait
+            File.WriteAllBytes(Fichiers.Nouveau(f), bon);
+            Verifier("Écriture finie mais pas en place : elle compte", Reglages.Lire(f).SeuilAlerte == 71);
+            Fichiers.Reparer<Reglages>(f);
+            Verifier("Elle est mise en place au lancement", !File.Exists(Fichiers.Nouveau(f)) && Reglages.Lire(f).SeuilAlerte == 71);
+            File.WriteAllBytes(Fichiers.Nouveau(f), bon.Take(40).ToArray());
+            Verifier("Écriture coupée au milieu : l'ancienne reste", Reglages.Lire(f).SeuilAlerte == 71);
+            File.Delete(Fichiers.Nouveau(f));
+
+            File.WriteAllText(f, "{");
+            File.WriteAllText(Fichiers.Secours(f), "{");
+            Verifier("Tout est illisible : on le sait", Reglages.Lire(f).Perdus);
+
+            string dehors = Path.Combine(Dossiers.Donnees, "garde", "export.json");
+            avec(72).Exporter(dehors);
+            avec(73).Exporter(dehors);
+            Verifier("Export : rien d'autre à côté", Reglages.Importer(dehors).SeuilAlerte == 73 && !File.Exists(Fichiers.Secours(dehors)));
+
+            // L'enregistreur : tout de suite, et le dernier changement gagne
+            var ecrits = new List<int>();
+            bool panne = false;
+            var dit = new List<bool>();
+            var e = new Enregistreur(r =>
+            {
+                lock (ecrits)
+                {
+                    if (panne) return false;
+                    ecrits.Add(r.SeuilAlerte);
+                    return true;
+                }
+            }) { Change = x => { lock (dit) dit.Add(x); } };
+            e.Demander(avec(60));
+            Thread.Sleep(120);
+            lock (ecrits) Verifier("Écrit tout de suite", ecrits.SequenceEqual(new[] { 60 }));
+            for (int s = 61; s <= 90; s++)
+            {
+                e.Demander(avec(s));
+                Thread.Sleep(20);
+            }
+
+            lock (ecrits) Verifier("Écrit pendant qu'on glisse, sans tout écrire", ecrits.Count >= 3 && ecrits.Count <= 10);
+            Thread.Sleep(400);
+            lock (ecrits) Verifier("La dernière valeur est écrite", ecrits.Last() == 90);
+            lock (ecrits) panne = true;
+            e.Demander(avec(91));
+            Thread.Sleep(1300);
+            lock (dit) Verifier("Trois échecs : c'est dit, une seule fois", dit.SequenceEqual(new[] { true }) && e.Echec);
+            Verifier("À la fermeture, l'échec est connu", !e.Vider());
+            lock (ecrits) panne = false;
+            Verifier("Le changement n'est pas oublié", e.Vider() && ecrits.Last() == 91 && !e.Echec);
+            lock (dit) Verifier("Le retour est dit aussi", dit.SequenceEqual(new[] { true, false }));
+            Verifier("Rien à écrire : tout va bien", e.Vider());
+        }
+
+        /// <summary>Le zoom suit la même règle que Plein Régime.</summary>
+        private static void EssaiEchelle()
+        {
+            float avant = Echelle.Fenetre;
             try
             {
-                Directory.CreateDirectory(AncienNom.Donnees);
-                string vieux = Path.Combine(AncienNom.Donnees, "reglages.json");
-                File.WriteAllText(vieux, "{\"Appli\":\"Souffle\",\"Mode\":3,\"Theme\":\"sombre\",\"TypePc\":2,\"CodeLangue\":\"en\"}");
-                File.WriteAllText(Path.Combine(AncienNom.Donnees, "historique.csv"), "x");
-                File.WriteAllText(Path.Combine(AncienNom.Donnees, "session.txt"), "x");
-                File.WriteAllText(Path.Combine(AncienNom.Donnees, "journal.txt"), "x");
-                Verifier("Export de l'ancien nom : accepté", Reglages.Importer(vieux) != null);
-                AncienNom.Reprendre(false);
-                Reglages r = Reglages.Lire(Dossiers.Reglages);
-                Verifier("Réglages repris", r.Mode == 3 && r.Theme == "classique" && r.Portable && r.CodeLangue == "en" && r.Appli == "Alizé");
-                Verifier("Mesures reprises", File.Exists(Dossiers.Historique));
-                Verifier("La trace d'une session en cours ne suit pas", !File.Exists(Dossiers.Session));
+                foreach (int taille in new[] { 90, 100, 110, 120 })
+                    for (int l = 640; l <= 2600; l += 7)
+                        foreach (int h in new[] { 460, 700, 800, 900, 1040, 1400 })
+                        {
+                            Echelle.Taille = taille / 100f;
+                            Echelle.Adapter(l, h);
+                            if (l >= 1000)
+                            {
+                                double v = Math.Min(1.6, Math.Max(1000 / 1180.0, Math.Min(l / 1180.0, Math.Max(1, h / 800.0)))) * taille / 100;
+                                v = Math.Floor(Math.Max(0.76, Math.Min(v, l / 1000.0)) * 50 + 0.01) / 50;
+                                Verifier("Même zoom que Plein Régime : " + l + "x" + h + " à " + taille, Math.Abs(v - Echelle.Fenetre) < 0.021);
+                            }
 
-                r.Mode = 1;
-                r.Enregistrer(Dossiers.Reglages);
-                AncienNom.Reprendre(false);
-                Verifier("Ce qui existe déjà n'est pas écrasé", Reglages.Lire(Dossiers.Reglages).Mode == 1);
-                if (Systeme.Windows) return; // là, l'essai toucherait à une vraie installation
-                AncienNom.Retirer(false);
-                Verifier("Ancien dossier retiré", !Directory.Exists(AncienNom.Donnees) && Reglages.Lire(Dossiers.Reglages).Mode == 1);
-                Directory.CreateDirectory(AncienNom.Donnees);
-                File.WriteAllText(Path.Combine(AncienNom.Donnees, "à moi.txt"), "x");
-                AncienNom.Retirer(false);
-                Verifier("Un fichier inconnu n'est jamais effacé", File.Exists(Path.Combine(AncienNom.Donnees, "à moi.txt")));
+                            Verifier("Toute la largeur reste visible : " + l + " à " + taille, l / Echelle.Fenetre >= 624 && Echelle.Fenetre >= 0.759f);
+                        }
+
+                Echelle.Taille = 1;
+                Echelle.Adapter(Echelle.Largeur, Echelle.Hauteur);
+                Verifier("Taille de départ : 100 %", Math.Abs(Echelle.Fenetre - 1) < 0.001f);
             }
             finally
             {
-                AncienNom.Donnees = avant;
-                Dossiers.Donnees = ici;
+                Echelle.Taille = 1;
+                Echelle.Fenetre = avant;
+                Police.Vider();
+                Relief.Vider();
             }
         }
 

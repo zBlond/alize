@@ -83,8 +83,11 @@ namespace Alize
         public event Action<Instantane> Publie;
         public event Action<ResultatVerification> VerificationFinie;
 
-        /// <summary>Vrai quand la fenêtre est ouverte. Fermée, inutile de chercher quel programme travaille.</summary>
+        /// <summary>Vrai quand la fenêtre se voit. Sinon, inutile de chercher quel programme travaille.</summary>
         public volatile bool Regarde = true;
+
+        /// <summary>Vrai quand des températures sont à l'écran, dans la fenêtre, la petite fenêtre ou au-dessus du jeu.</summary>
+        public volatile bool Montre = true;
 
         // --- commandes venant de l'interface --------------------------------
 
@@ -105,9 +108,12 @@ namespace Alize
 
         public void Appliquer(Reglages r)
         {
-            Reglages copie = r.Copie();
-            Ordonner(() => _reglages = copie);
+            // Pendant qu'on fait glisser une barre, seul le dernier réglage compte.
+            if (Interlocked.Exchange(ref _nouveaux, r.Copie()) == null)
+                Ordonner(() => _reglages = Interlocked.Exchange(ref _nouveaux, null) ?? _reglages);
         }
+
+        private Reglages _nouveaux;
 
         public void Verifier()
         {
@@ -252,7 +258,8 @@ namespace Alize
 
                 Memoriser();
                 Publier();
-                _reveil.WaitOne(1000);
+                // Réveillé par un réglage : au plus sept lectures des capteurs par seconde, même si une barre bouge sans arrêt.
+                if (_reveil.WaitOne(Tranquille() ? 2000 : 1000) && !_stop) Thread.Sleep(Math.Max(0, 150 - (int)((horloge.Elapsed.TotalSeconds - avant) * 1000)));
             }
 
             RendreFrais();
@@ -363,6 +370,15 @@ namespace Alize
             }
 
             return v.Count == 0 ? (float?)null : v.Average();
+        }
+
+        /// <summary>
+        /// Rien à l'écran, aucun ventilo tenu, ni jeu, ni test : une mesure toutes les deux secondes suffit.
+        /// Dès qu'Alizé tient un ventilo, c'est toujours chaque seconde.
+        /// </summary>
+        private bool Tranquille()
+        {
+            return !Montre && _pret && !_pilotage.Actif && !_graphique.Actif && !_partie.EnJeu && !_veille && _reperage == null && (_essai == null || !_essai.Etat.EnCours);
         }
 
         private void ExecuterOrdres()
@@ -686,18 +702,26 @@ namespace Alize
             s.AppendLine("Diagnostic Alizé " + Programme.Version);
             s.AppendLine("Windows : " + Systeme.VersionWindows());
             s.AppendLine("Pilote PawnIO : " + (Installation.VersionPilote() ?? "absent"));
-            s.AppendLine("Les capteurs ne s'ouvrent pas. Fin du journal :");
+            s.AppendLine("Les capteurs ne s'ouvrent pas.");
+            FinDuJournal(s, 25);
+            return s.ToString();
+        }
+
+        /// <summary>Les dernières lignes du journal, sans le nom de la session Windows : ce texte part dans un message.</summary>
+        internal static void FinDuJournal(StringBuilder s, int combien)
+        {
+            s.AppendLine();
+            s.AppendLine("Fin du journal");
             try
             {
                 string[] lignes = File.ReadAllLines(Dossiers.Journal);
-                foreach (string l in lignes.Skip(Math.Max(0, lignes.Length - 25))) s.AppendLine("  " + l);
+                string moi = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                foreach (string l in lignes.Skip(Math.Max(0, lignes.Length - combien))) s.AppendLine("  " + (moi.Length > 3 ? l.Replace(moi, "~") : l));
             }
-            catch
+            catch (Exception)
             {
-                s.AppendLine("  journal vide");
+                s.AppendLine("  vide");
             }
-
-            return s.ToString();
         }
 
         private string Diagnostic()
@@ -743,6 +767,7 @@ namespace Alize
                     s.AppendLine("  " + v.Nom + " : " + (v.Repond ? "répond (" + v.Id + ")" : "ne répond pas") + ", max " + Nombre(v.ToursMax) + " tr/min");
             else
                 s.AppendLine("  Vérification pas encore faite");
+            FinDuJournal(s, 20);
             return s.ToString();
         }
 

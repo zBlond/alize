@@ -1,2 +1,3 @@
-- Carte graphique NVIDIA, sur une tour : ses ventilos peuvent tourner même au repos. Page Ventilos, « Toujours en marche », puis choisis la vitesse.
-- Quand la carte chauffe, Alizé accélère tout seul. Si les ventilos n'obéissent pas, la carte reprend la main.
+- Réglages : chaque changement est enregistré tout de suite, avec une copie de secours si le fichier s'abîme. La taille de la fenêtre est retenue.
+- Interface revue : un bouton « Infos » par encadré, des boutons plus discrets et une page Réglages mieux rangée.
+- Plus léger : réduite ou derrière un jeu en plein écran, la fenêtre ne se dessine plus.

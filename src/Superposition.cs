@@ -190,6 +190,19 @@ namespace Alize
             }
         }
 
+        internal static bool CouvreEssai; // hors de Windows, pour les essais
+
+        /// <summary>Vrai si la fenêtre active remplit l'écran où se trouve la nôtre : on n'en voit plus rien.</summary>
+        public static bool Couvre(Form f)
+        {
+            if (!Systeme.Windows) return CouvreEssai;
+            IntPtr h = GetForegroundWindow();
+            Cadre r;
+            if (h == IntPtr.Zero || h == f.Handle || !GetWindowRect(h, out r)) return false;
+            Screen e = Screen.FromHandle(h);
+            return e.Equals(Screen.FromControl(f)) && r.G <= e.Bounds.Left && r.H <= e.Bounds.Top && r.D >= e.Bounds.Right && r.B >= e.Bounds.Bottom;
+        }
+
         /// <summary>Écran où se trouve la fenêtre active, donc le jeu.</summary>
         public static Rectangle EcranActif()
         {
@@ -210,6 +223,7 @@ namespace Alize
         }
 
         [StructLayout(LayoutKind.Sequential)] private struct Coin { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] private struct Cadre { public int G, H, D, B; }
         [StructLayout(LayoutKind.Sequential)] private struct Taille { public int L, H; }
         [StructLayout(LayoutKind.Sequential, Pack = 1)] private struct Melange { public byte Operation, Options, Opacite, Format; }
 
@@ -218,6 +232,7 @@ namespace Alize
         [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr h);
         [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr h, IntPtr dc);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out Cadre r);
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr apres, int x, int y, int l, int ht, uint options);
         [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr dc);
         [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);

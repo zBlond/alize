@@ -13,11 +13,11 @@ namespace Alize
 
         protected DialogueSimple()
         {
-            Titre = Ajouter(new Libelle("", 20, 600));
+            Titre = Ajouter(new Libelle("", 20, 700));
             Texte = Ajouter(Libelle.Second(""));
             Texte.Lignes = true;
-            Oui = Ajouter(new Bouton("", Genre.Vif, 40, () => QuandOui()));
-            Non = Ajouter(new Bouton("", Genre.Verre, 40, () => QuandNon()));
+            Oui = Ajouter(new Bouton("", Genre.Vif, 36, () => QuandOui()));
+            Non = Ajouter(new Bouton("", Genre.Verre, 36, () => QuandNon()));
         }
 
         protected abstract void QuandOui();
@@ -54,8 +54,56 @@ namespace Alize
             float droite = largeur - m;
             if (Oui.Visible) droite = Oui.ADroite(droite, y) - D(8);
             if (Non.Visible) Non.ADroite(droite, y);
-            if (Oui.Visible || Non.Visible) y += D(40);
+            if (Oui.Visible || Non.Visible) y += D(36);
             return y + D(24);
+        }
+    }
+
+    /// <summary>Les explications d'un encadré : le nom de chaque réglage, et ce qu'il fait.</summary>
+    internal sealed class DialogueInfos : Dialogue
+    {
+        private readonly Libelle _titre;
+        private readonly List<Libelle> _noms = new List<Libelle>(), _textes = new List<Libelle>();
+        private readonly Bouton _fermer;
+
+        public DialogueInfos(string titre, IEnumerable<string[]> lignes)
+        {
+            LargeurVoulue = 560;
+            _titre = Ajouter(new Libelle(titre, 20, 700));
+            foreach (string[] l in lignes)
+            {
+                _noms.Add(Ajouter(new Libelle(l[0], 15, 500)));
+                _textes.Add(Ajouter(Libelle.Second(l[1])));
+                _textes[_textes.Count - 1].Lignes = true;
+            }
+
+            _fermer = Ajouter(new Bouton(Langue.T("Fermer"), Genre.Verre, 36, Annuler));
+        }
+
+        public override void Annuler()
+        {
+            Scene.FermerDialogue();
+        }
+
+        public override float Disposer(float largeur)
+        {
+            float m = D(24), l = largeur - 2 * m, y = m;
+            _titre.Zone = new RectangleF(m, y, l, D(26));
+            y += D(26);
+            for (int i = 0; i < _noms.Count; i++)
+            {
+                y += D(8);
+                _noms[i].Zone = new RectangleF(m, y, l, D(20));
+                y += D(22);
+                float h = _textes[i].HauteurPour(l) + D(1);
+                _textes[i].Zone = new RectangleF(m, y, l, h);
+                y += h;
+            }
+
+            // Fenêtre très basse : le bouton monte à côté du titre, pour que tout reste à l'écran.
+            bool serre = Scene != null && y + D(16 + 36) + m > Scene.Height - D(24);
+            _fermer.ADroite(largeur - m, serre ? m - D(5) : y + D(16));
+            return (serre ? y : _fermer.Zone.Bottom) + m;
         }
     }
 
@@ -173,7 +221,7 @@ namespace Alize
         {
             float l = Math.Min(largeur * 0.5f, Math.Max(D(190), Possibles().Max(c => Metre.Largeur(c, Police.De(15, 500))) + D(62)));
             // Fenêtre basse : les jeux les plus anciens de la liste s'effacent, les boutons restent toujours à l'écran.
-            int tient = Scene == null ? _noms.Count : Math.Max(1, Math.Min(_noms.Count, (int)((Scene.Height - Scene.HautPage - y - D(18 + 40 + 24 + 16)) / D(42))));
+            int tient = Scene == null ? _noms.Count : Math.Max(1, Math.Min(_noms.Count, (int)((Scene.Height - Scene.HautPage - y - D(18 + 36 + 24 + 16)) / D(42))));
             for (int i = 0; i < _noms.Count; i++)
             {
                 _noms[i].Visible = _choix[i].Visible = i < tient;
@@ -454,7 +502,7 @@ namespace Alize
         public Action<bool> Installer;
         public Action Fermer;
 
-        public PageBienvenue(string versionInstallee, bool avecWindows, bool faceit, bool portable, bool ancienNom = false)
+        public PageBienvenue(string versionInstallee, bool avecWindows, bool faceit, bool portable)
         {
             _miseAJour = versionInstallee != null;
             _carte = AjouterCarte(true);
@@ -465,10 +513,10 @@ namespace Alize
             {
                 Lignes = true, Visible = faceit, Couleur = () => Theme.Alerte
             });
-            _demarrage = Ajouter(new Interrupteur(Langue.T("Démarrer avec Windows"), portable ? Langue.T("Alizé surveille les températures dès l'allumage du PC.") : Langue.T("Tes ventilos sont réglés dès l'allumage du PC."), null));
+            _demarrage = Ajouter(new Interrupteur(Langue.T("Démarrer avec Windows"), null, null));
             _demarrage.Poser(avecWindows);
-            _installer = Ajouter(new Bouton("", Genre.Vif, 40, () => Installer(_demarrage.Oui)));
-            _annuler = Ajouter(new Bouton(Langue.T("Annuler"), Genre.Verre, 40, () => Fermer()));
+            _installer = Ajouter(new Bouton("", Genre.Vif, 38, () => Installer(_demarrage.Oui)));
+            _annuler = Ajouter(new Bouton(Langue.T("Annuler"), Genre.Verre, 38, () => Fermer()));
 
             if (_miseAJour)
             {
@@ -483,7 +531,6 @@ namespace Alize
             {
                 _titre.Texte = "Alizé";
                 _texte.Texte = Langue.T(portable ? "Les températures de ton portable, en direct et sur sept jours." : "Les températures de ton PC et le réglage de tes ventilos au même endroit.") + "\n\n"
-                                + (ancienNom ? Langue.T("Remplace Souffle, son ancien nom. Tes réglages et tes mesures sont gardés.") + "\n\n" : "")
                                 + Langue.T("L'installation ajoute PawnIO, le pilote signé qui lit les capteurs.") + (faceit ? "" : " " + Langue.T("L'anti-triche de FACEIT le refuse."));
                 _installer.Texte = Langue.T("Installer");
             }
@@ -523,7 +570,7 @@ namespace Alize
             float h = Math.Max(y + D(16 + 126), Scene == null ? 0 : Scene.Height - Scene.HautPage - D(Marge));
             _carte.Zone = new RectangleF(x, 0, l, h);
             _carte.Image = ImageVentilo.Cadrer(new RectangleF(gx + gl + D(20), D(28), l + x - D(28) - gx - gl - D(20), h - D(56)));
-            _demarrage.Zone = new RectangleF(gx, h - D(126), gl, D(40));
+            _demarrage.Zone = new RectangleF(gx, h - D(122), gl, D(Interrupteur.Ligne));
             float suite = _installer.AGauche(gx, h - D(68));
             _annuler.AGauche(suite + D(8), h - D(68));
             return h;

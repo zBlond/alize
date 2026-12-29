@@ -125,7 +125,7 @@ namespace Alize
 
         private ReglageGarde Relire()
         {
-            ReglageGarde g = Fichiers.LireJson<ReglageGarde>(_fichier);
+            ReglageGarde g = Fichiers.LireJson<ReglageGarde>(_fichier, false);
             Guid id;
             return g != null && Guid.TryParse(g.Plan, out id) ? g : null;
         }
@@ -163,7 +163,7 @@ namespace Alize
             if (_garde == null)
             {
                 var g = new ReglageGarde { Plan = plan, Secteur = secteur.Value, Batterie = batterie.Value };
-                if (!Fichiers.EcrireJson(_fichier, g))
+                if (!Fichiers.EcrireJson(_fichier, g, false))
                 {
                     Refuser("impossible de noter le réglage d'avant"); // sans ça, on ne saurait pas le remettre
                     return;

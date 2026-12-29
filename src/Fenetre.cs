@@ -43,7 +43,10 @@ namespace Alize
         private int _lents;
         private bool _flouLourd, _flouRetire;
 
-        private readonly Timer _sauvegarde = new Timer { Interval = 500 };
+        private readonly Enregistreur _enregistreur;
+        private string _aDire;       // quelque chose s'est passé fenêtre cachée : on le dit quand on la rouvre
+        private bool _vue;           // la fenêtre se voit : ni cachée, ni réduite, ni derrière un jeu
+        private bool _sansQuestion;  // une autre version attend notre fermeture
         private readonly NotifyIcon _horloge;
         private readonly MenuItem[] _menuModes, _menuFrais;
         private readonly Timer _veilleMaj = new Timer { Interval = 45000 };
@@ -63,7 +66,7 @@ namespace Alize
         private Superposition _affichage;
         private MiniFenetre _mini;
         private bool _petit; // Alizé est réduit à sa petite fenêtre
-        private bool _affichageRate; // il a échoué une fois : on attend que le réglage soit rallumé
+        private bool _affichageRate; // il a échoué une fois
         private Rectangle _ecranJeu;
         private bool? _force; // null : l'affichage suit le jeu ; sinon, choix fait au clavier
         private bool _enJeu;
@@ -75,7 +78,10 @@ namespace Alize
             _args = args;
             _installateur = args.Contains("--page-bienvenue") || (!demo && !Installation.LanceeDepuisInstallation);
             _reduit = args.Contains("--reduit") && !_installateur;
+            if (!_installateur) Fichiers.Reparer<Reglages>(Dossiers.Reglages);
             _reglages = Reglages.Lire(Dossiers.Reglages);
+            _enregistreur = new Enregistreur(r => r.Enregistrer(Dossiers.Reglages)) { Change = echec => Sur(() => DireEchec(echec)) };
+            if (_reglages.Perdus) _aDire = Langue.T("Tes réglages étaient illisibles. Alizé est reparti de zéro.");
             Theme.Appliquer(_reglages);
             Langue.Choisir(_reglages.CodeLangue);
 
@@ -84,23 +90,26 @@ namespace Alize
             BackColor = Theme.Hex(0x0E0F13);
             StartPosition = FormStartPosition.CenterScreen;
             Rectangle zone = Screen.PrimaryScreen.WorkingArea;
-            Size voulue = _installateur ? new Size(860, 552) : new Size((int)Echelle.LargeurBase, 748);
+            bool connue = _reglages.LargeurFenetre >= 640 && _reglages.HauteurFenetre >= 460;
+            Size voulue = _installateur ? new Size(980, 600) : connue ? new Size(_reglages.LargeurFenetre, _reglages.HauteurFenetre) : new Size(Echelle.Largeur, Echelle.Hauteur);
             ClientSize = new Size(
                 Math.Min((int)(voulue.Width * Echelle.Ecran), zone.Width - (int)(20 * Echelle.Ecran)),
                 Math.Min((int)(voulue.Height * Echelle.Ecran), zone.Height - (int)(50 * Echelle.Ecran)));
             MinimumSize = new Size((int)(640 * Echelle.Ecran), (int)(460 * Echelle.Ecran));
+            if (!_installateur && _reglages.Agrandie) WindowState = FormWindowState.Maximized;
             Icon = Icone(Size.Empty);
             Controls.Add(_scene);
+            _scene.TailleFinie = NoterTaille;
             _scene.SansCadre = true;
             _scene.DialogueChange = AppliquerVitre; // derrière un dialogue, le Bureau est flouté lui aussi
 
             Vitre.Active = Theme.Verre && (Systeme.Windows ? _reglages.SansVerre != Systeme.VersionWindows() : FauxBureau());
             _controle = new ControleVitre(this, _scene, FinControleVitre);
-            _regard = new Regard(_scene, () => Visible && WindowState != FormWindowState.Minimized && !_dernier.EnJeu && _scene.DialogueOuvert == null);
+            _regard = new Regard(_scene, () => SeVoit() && !_dernier.EnJeu && _scene.DialogueOuvert == null);
 
             _commandes = new[]
             {
-                new BoutonFenetre(Commande.Petite, PasserEnPetit) { Bulle = Langue.T("Seulement les températures, au-dessus des autres fenêtres. Un clic dessus rouvre Alizé. En jeu, elle laisse passer les clics. Jamais sur Valorant.") },
+                new BoutonFenetre(Commande.Petite, PasserEnPetit) { Bulle = Langue.T("Petite fenêtre") + "\n" + Langue.T("Seulement les températures, au-dessus des autres fenêtres. Un clic dessus rouvre Alizé. En jeu, elle laisse passer les clics. Jamais sur Valorant.") },
                 new BoutonFenetre(Commande.Reduire, () => WindowState = FormWindowState.Minimized),
                 new BoutonFenetre(Commande.Agrandir, () => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized) { Agrandie = () => WindowState == FormWindowState.Maximized },
                 new BoutonFenetre(Commande.Fermer, Close)
@@ -110,8 +119,7 @@ namespace Alize
             if (_installateur)
             {
                 string installee = demo ? (Etat("maj") ? "0.1" : null) : Installation.VersionDe(Installation.Exe);
-                _bienvenue = new PageBienvenue(installee, installee == null || demo || Installation.DemarrerAvecWindows, demo ? Etat("faceit") : Installation.FaceitInstalle, _reglages.Portable,
-                    demo ? Etat("souffle") : AncienNom.Installe)
+                _bienvenue = new PageBienvenue(installee, installee == null || demo || Installation.DemarrerAvecWindows, demo ? Etat("faceit") : Installation.FaceitInstalle, _reglages.Portable)
                 {
                     Installer = LancerInstallation,
                     Fermer = Close
@@ -141,12 +149,6 @@ namespace Alize
             };
 
             ConstruirePages();
-
-            _sauvegarde.Tick += (s, e) =>
-            {
-                _sauvegarde.Stop();
-                _reglages.Enregistrer(Dossiers.Reglages);
-            };
 
             _menuFrais = new[] { false, true }.Select(f => new MenuItem("", (s, e) => ChoisirFrais(f)) { RadioCheck = true }).ToArray();
             _menuModes = Enumerable.Range(0, 5).Select(i => new MenuItem(Francais.NomMode((Mode)i), (s, e) => ChoisirMode((Mode)i)) { RadioCheck = true }).ToArray();
@@ -208,8 +210,8 @@ namespace Alize
                 Verifier = () => DemanderVerification(Mode.Equilibre),
                 Tester = DemanderTest,
                 InstallerPilote = ReparerPilote,
-                VoirVentilos = () => Ouvrir<PageVentilos>(),
-                Diagnostic = CopierDiagnostic
+                Diagnostic = CopierDiagnostic,
+                NonEnregistre = () => _enregistreur.Echec
             };
             var ventilos = new PageVentilos(_reglages)
             {
@@ -248,9 +250,11 @@ namespace Alize
                 TypeChange = ChangerType,
                 LangueChange = ChangerLangue,
                 ParJeu = ChoisirParJeu,
+                NonEnregistre = () => _enregistreur.Echec,
                 AffichageChange = () =>
                 {
                     _force = null;
+                    _affichageRate = false;
                     PoserRaccourci();
                     MettreAJourAffichage(_dernier);
                 }
@@ -341,8 +345,15 @@ namespace Alize
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
                 Activate();
                 BringToFront();
-                if (_scene.PageOuverte != null) _scene.PageOuverte.Montrer(_dernier);
+                Rattraper();
             });
+        }
+
+        /// <summary>Une version plus récente s'installe ou on désinstalle : on se ferme sans rien demander.</summary>
+        public void Ceder()
+        {
+            _sansQuestion = true;
+            Quitter();
         }
 
         public void Quitter()
@@ -384,6 +395,9 @@ namespace Alize
             _controle.Dispose();
             if (_moteur == null || !_demarre) return;
             _demarre = false;
+            NoterTaille();
+            bool garde = _enregistreur.Vider(); // en premier : à l'extinction du PC, Windows ne laisse que quelques secondes
+            Hide(); // rendre les ventilos prend un instant, inutile de laisser une fenêtre figée
             if (Systeme.Windows)
             {
                 SystemEvents.PowerModeChanged -= ChangementAlimentation;
@@ -397,14 +411,15 @@ namespace Alize
             if (_mini != null) _mini.Dispose();
             _mini = null;
             if (_horloge != null) _horloge.Visible = false;
-            _sauvegarde.Stop();
-            _reglages.Enregistrer(Dossiers.Reglages);
             _moteur.Arreter(); // rend les ventilos au BIOS
+            if (!garde && !_sansQuestion && !_demo)
+                MessageBox.Show(Langue.T("Tes derniers réglages n'ont pas pu être enregistrés. Vérifie qu'il reste de la place sur le disque."), "Alizé", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         private void FinDeSession(object s, SessionEndingEventArgs e)
         {
-            _quitter = true;
+            _quitter = _sansQuestion = true;
+            _enregistreur.Vider();
             Sur(Terminer);
         }
 
@@ -465,17 +480,63 @@ namespace Alize
             if (_moteur == null) return;
             if (_demo && Etat("conflit")) i.Conflit = Langue.T("le SIV de Gigabyte");
             _dernier = i;
-            if (Visible)
-            {
-                if (_scene.PageOuverte != null) _scene.PageOuverte.Montrer(i);
-                if (_scene.DialogueOuvert != null) _scene.DialogueOuvert.Montrer(i);
-            }
-
+            _vue = SeVoit();
+            if (_vue) Rattraper();
             MettreAJourHorloge(i);
             MettreAJourAffichage(i);
             MettreAJourMini(i);
+            _moteur.Regarde = _vue;
+            _moteur.Montre = _vue || _affichage != null && _affichage.Visible || _mini != null && _mini.Visible;
             SurveillerChaleur(i);
             SurveillerPoussiere(i);
+        }
+
+        /// <summary>Quelqu'un peut-il voir la fenêtre ? Cachée, réduite ou derrière un jeu en plein écran, on ne la dessine pas.</summary>
+        private bool SeVoit()
+        {
+            if (!Visible || WindowState == FormWindowState.Minimized) return false;
+            return !_dernier.EnJeu || !Superposition.Couvre(this);
+        }
+
+        /// <summary>Met à l'écran les dernières mesures.</summary>
+        private void Rattraper()
+        {
+            _vue = true;
+            if (_scene.PageOuverte != null) _scene.PageOuverte.Montrer(_dernier);
+            if (_scene.DialogueOuvert != null) _scene.DialogueOuvert.Montrer(_dernier);
+            if (_aDire == null) return;
+            _scene.Dire(_aDire);
+            _aDire = null;
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            if (_moteur == null || _vue || !Visible || WindowState == FormWindowState.Minimized) return;
+            _moteur.Regarde = _moteur.Montre = true;
+            Rattraper();
+        }
+
+        /// <summary>Retient la taille de la fenêtre pour la prochaine ouverture.</summary>
+        private void NoterTaille()
+        {
+            if (_moteur == null || !Visible || WindowState == FormWindowState.Minimized) return;
+            bool agrandie = WindowState == FormWindowState.Maximized;
+            int l = agrandie ? _reglages.LargeurFenetre : (int)Math.Round(ClientSize.Width / Echelle.Ecran), h = agrandie ? _reglages.HauteurFenetre : (int)Math.Round(ClientSize.Height / Echelle.Ecran);
+            if (agrandie == _reglages.Agrandie && l == _reglages.LargeurFenetre && h == _reglages.HauteurFenetre) return;
+            _reglages.Agrandie = agrandie;
+            _reglages.LargeurFenetre = l;
+            _reglages.HauteurFenetre = h;
+            _enregistreur.Demander(_reglages);
+        }
+
+        /// <summary>Les réglages ne s'enregistrent plus, ou de nouveau.</summary>
+        private void DireEchec(bool echec)
+        {
+            if (_scene.PageOuverte != null) _scene.PageOuverte.Montrer(_dernier);
+            string texte = Langue.T(echec ? "Tes réglages ne s'enregistrent pas. Vérifie qu'il reste de la place sur le disque." : "Tes réglages s'enregistrent de nouveau.");
+            if (_vue) _scene.Dire(texte);
+            else if (echec && _horloge != null) _horloge.ShowBalloonTip(8000, "Alizé", texte, ToolTipIcon.Warning);
         }
 
         private void ChoisirMode(Mode m)
@@ -668,15 +729,14 @@ namespace Alize
         {
             _reglages.Assainir();
             _moteur.Appliquer(_reglages);
-            _sauvegarde.Stop();
-            _sauvegarde.Start();
+            _enregistreur.Demander(_reglages);
         }
 
         private void ChangerTheme()
         {
             bool verre = Theme.Verre;
             Theme.Appliquer(_reglages);
-            Echelle.Adapter(_scene.Width);
+            Echelle.Adapter(_scene.Width, _scene.Height);
             if (verre != Theme.Verre)
             {
                 // Rechoisir le thème Transparent relance l'essai, même si ce Windows l'avait refusé.
@@ -714,7 +774,7 @@ namespace Alize
             using (var d = new SaveFileDialog { Filter = Langue.T(FiltreReglages), FileName = Langue.T("Réglages Alizé.json"), Title = Langue.T("Enregistrer mes réglages"), OverwritePrompt = true })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
-                _scene.Dire(_reglages.Enregistrer(d.FileName) ? Langue.T("Réglages enregistrés.") : Langue.T("Impossible d'écrire à cet endroit. Choisis un autre dossier."));
+                _scene.Dire(_reglages.Exporter(d.FileName) ? Langue.T("Réglages enregistrés.") : Langue.T("Impossible d'écrire à cet endroit. Choisis un autre dossier."));
             }
         }
 
@@ -975,6 +1035,7 @@ namespace Alize
         {
             bool montre = _affichage != null && _affichage.Visible;
             _force = !montre;
+            _affichageRate = false;
             _ecranJeu = Superposition.EcranActif();
             MettreAJourAffichage(_dernier);
         }
@@ -983,7 +1044,7 @@ namespace Alize
         {
             if (_enJeu && !i.EnJeu) _force = null; // partie finie : l'affichage redevient automatique
             _enJeu = i.EnJeu;
-            if (_affichageRate && !_reglages.AffichageJeu || !i.Pret || !Superposition.Voulue(_reglages.AffichageJeu, _petit, i.EnJeu, i.CleJeu, _force))
+            if (_affichageRate || !i.Pret || !Superposition.Voulue(_reglages.AffichageJeu, _petit, i.EnJeu, i.CleJeu, _force))
             {
                 if (_affichage != null) _affichage.Cacher();
                 return;
@@ -1006,8 +1067,8 @@ namespace Alize
             catch (Exception e)
             {
                 Journal.Ecrire("Affichage en jeu", e);
-                _affichageRate = true; // on n'insiste pas à chaque seconde
-                _reglages.AffichageJeu = false;
+                _affichageRate = true; // on n'insiste pas à chaque seconde : prochain essai au clic sur le réglage, ou au prochain lancement
+                _aDire = Langue.T("L'affichage en jeu n'a pas marché. Copie le diagnostic, dans Réglages.");
             }
         }
 
@@ -1064,7 +1125,9 @@ namespace Alize
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
-            if (_moteur != null) _moteur.Regarde = Visible;
+            if (!Visible) _scene.Liberer();
+            _vue = Visible;
+            if (_moteur != null) _moteur.Regarde = _moteur.Montre = Visible;
             if (Visible && !_demo && !_installateur && DemarrageAuto.Connu == null) DemarrageAuto.Demander(null); // la réponse sera prête en ouvrant Réglages
             if (Visible && IsHandleCreated && _moteur != null) ChercherSiBesoin(true);
         }
@@ -1246,7 +1309,7 @@ namespace Alize
                 Stopwatch h = Stopwatch.StartNew();
                 for (int i = 0; i < 12; i++)
                 {
-                    ClientSize = new Size(1040 + 40 * i, 760 + 12 * i);
+                    ClientSize = new Size(1180 + 40 * i, 800 + 12 * i);
                     _scene.Refresh();
                 }
 

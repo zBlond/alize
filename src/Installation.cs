@@ -97,7 +97,6 @@ namespace Alize
     {
         private static readonly Dictionary<string, string> Noms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            { "Souffle", "Souffle" }, // l'ancien nom de cette appli
             { "SIV", "le SIV de Gigabyte" },
             { "thermald", "le SIV de Gigabyte" },
             { "EasyTuneEngineService", "EasyTune de Gigabyte" },
@@ -279,7 +278,6 @@ namespace Alize
         public static void Installer(bool avecWindows)
         {
             ArreterAutresInstances();
-            AncienNom.Retirer(!File.Exists(Exe));
             Directory.CreateDirectory(Dossier);
             GarderPrecedente();
             if (!LanceeDepuisInstallation) File.WriteAllBytes(Exe, File.ReadAllBytes(Systeme.CheminExe));
@@ -582,121 +580,6 @@ namespace Alize
             catch { /* rien de grave : ce sont seulement des réglages */ }
 
             EffacerPlusTard(Dossier, Exe, Precedente, Quittee, Path.Combine(Dossier, "LICENCES.txt"));
-        }
-    }
-
-    /// <summary>
-    /// Jusqu'à la version 0.3, l'appli s'appelait Souffle. En installant Alizé, on reprend ses réglages et ses mesures,
-    /// puis on retire l'ancienne : à deux, elles se disputeraient les ventilos.
-    /// </summary>
-    internal static class AncienNom
-    {
-        public const string Nom = "Souffle";
-        private static readonly string[] Mesures = { "reglages.json", "historique.csv", "parties.json", "poussiere.json" };
-
-        private static string Dossier
-        {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Nom); }
-        }
-
-        public static bool Installe
-        {
-            get { return Systeme.Windows && File.Exists(Path.Combine(Dossier, Nom + ".exe")); }
-        }
-
-        internal static string Donnees = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Nom);
-
-        /// <summary>Copie les réglages et les mesures. Ce qui existe déjà sous le nouveau nom n'est remplacé que si on le demande.</summary>
-        public static void Reprendre(bool remplacer)
-        {
-            foreach (string f in Mesures)
-            {
-                try
-                {
-                    string avant = Path.Combine(Donnees, f), apres = Path.Combine(Dossiers.Donnees, f);
-                    if (!File.Exists(avant) || (File.Exists(apres) && !remplacer)) continue;
-                    Directory.CreateDirectory(Dossiers.Donnees);
-                    File.Copy(avant, apres, true);
-                }
-                catch (Exception e)
-                {
-                    Journal.Ecrire("Reprise de " + f, e);
-                }
-            }
-        }
-
-        /// <summary>Ferme l'ancienne appli, reprend ce qu'elle a mesuré, puis l'enlève du PC.</summary>
-        public static void Retirer(bool premiereFois)
-        {
-            string exe = Path.Combine(Dossier, Nom + ".exe");
-            bool installee = File.Exists(exe);
-            if (installee && !Fermer(exe))
-            {
-                Journal.Ecrire("Souffle ne se ferme pas : il reste installé");
-                return;
-            }
-
-            Reprendre(premiereFois);
-            if (installee)
-            {
-                Installation.Commande("schtasks.exe", "/Delete /TN \"" + Nom + "\" /F");
-                foreach (string f in new[] { Nom + ".exe", Nom + "-precedente.exe", Nom + "-quittee.exe", "LICENCES.txt" })
-                    Effacer(Path.Combine(Dossier, f));
-                Effacer(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), Nom + ".lnk"));
-                Vider(Dossier);
-                try
-                {
-                    using (RegistryKey racine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-                        racine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + Nom, false);
-                }
-                catch (Exception e)
-                {
-                    Journal.Ecrire("Entrée de l'ancien nom", e);
-                }
-            }
-
-            if (!Directory.Exists(Donnees)) return;
-            foreach (string f in Mesures)
-                if (File.Exists(Path.Combine(Dossiers.Donnees, f))) Effacer(Path.Combine(Donnees, f));
-            Effacer(Path.Combine(Donnees, "session.txt"));
-            Effacer(Path.Combine(Donnees, "journal.txt"));
-            Vider(Donnees);
-        }
-
-        private static bool Fermer(string exe)
-        {
-            EventWaitHandle signal;
-            if (EventWaitHandle.TryOpenExisting(@"Local\" + Nom + ".Fermer", out signal))
-                using (signal) signal.Set();
-
-            bool ferme = true;
-            foreach (Process p in Process.GetProcessesByName(Nom))
-                using (p)
-                {
-                    try
-                    {
-                        if (string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase) && !p.WaitForExit(9000)) ferme = false;
-                    }
-                    catch (Exception e)
-                    {
-                        Journal.Ecrire("Fermeture de l'ancien nom", e); // sans doute déjà fermé
-                    }
-                }
-
-            return ferme;
-        }
-
-        private static void Effacer(string fichier)
-        {
-            try { if (File.Exists(fichier)) File.Delete(fichier); }
-            catch (Exception e) { Journal.Ecrire("Reste de l'ancien nom : " + Path.GetFileName(fichier), e); }
-        }
-
-        /// <summary>Enlève le dossier s'il est vide. S'il contient autre chose, on n'y touche pas.</summary>
-        private static void Vider(string dossier)
-        {
-            try { if (Directory.Exists(dossier) && Directory.GetFileSystemEntries(dossier).Length == 0) Directory.Delete(dossier); }
-            catch (Exception e) { Journal.Ecrire("Dossier de l'ancien nom", e); }
         }
     }
 

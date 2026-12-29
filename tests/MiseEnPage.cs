@@ -81,7 +81,7 @@ namespace Alize.Essais
                     foreach (int largeur in new[] { 624, 700, 768, 800, 860, 900, 960, 1000, 1040, 1100, 1240, 1366, 1600, 1904, 2540 })
                     {
                         Echelle.Fenetre = 1;
-                        Echelle.Adapter((int)(largeur * ecran));
+                        Echelle.Adapter((int)(largeur * ecran), (int)(800 * ecran));
                         var scene = new Scene { Size = new Size((int)(largeur * ecran), (int)(800 * ecran)) };
                         var bandeau = new Bandeau();
                         var onglets = portable ? new Segments(Langue.T("Accueil"), Langue.T("Historique"), Langue.T("Réglages")) : new Segments(Langue.T("Accueil"), Langue.T("Ventilos"), Langue.T("Historique"), Langue.T("Réglages"));
@@ -93,7 +93,7 @@ namespace Alize.Essais
                         };
                         scene.Reorganiser();
                         string combien = largeur + " à " + ecran * 100 + " %, " + langue;
-                        Dire("Barre du haut : les onglets tiennent", onglets.Zone.Left >= bandeau.Zone.Left + 4 && onglets.Zone.Right <= bandeau.Commandes.Left - 4 && onglets.LargeurIdeale(12) <= onglets.Zone.Width + 2,
+                        Dire("Barre du haut : les onglets tiennent", onglets.Zone.Left >= bandeau.Zone.Left && onglets.Zone.Right <= bandeau.Fermeture - 4 && onglets.LargeurIdeale(12) <= onglets.Zone.Width + 2,
                             combien + " onglets " + onglets.Zone + " boutons " + bandeau.Commandes);
                         Dire("Barre du haut : les boutons sont dedans", boutons.All(b => bandeau.Zone.Contains(b.Zone)) && bandeau.Zone.Right <= scene.Width - Echelle.D(24) + 1, combien);
                         foreach (Page p in new Page[] { new PageAccueil { PiloteAbsent = etat == "pilote", Maj = maj }, new PageVentilos(r), new PageHistorique(new Historique(null)), new PageReglages(r, true) })
@@ -103,6 +103,20 @@ namespace Alize.Essais
                             p.Montrer(i);
                             scene.Reorganiser();
                             Controler(p, scene, p.GetType().Name + ", " + etat + ", " + langue + (portable ? " portable" : ""), largeur + " à " + ecran * 100 + " %");
+
+                            // Chaque bouton « Infos » : sa fenêtre s'ouvre, dit quelque chose, et tient même dans la plus petite fenêtre
+                            foreach (Bouton b in p.Elements.OfType<Bouton>().Where(b => b.Visible && b.Texte == Langue.T("Infos")).ToList())
+                            {
+                                foreach (int bas in new[] { 460, 800 })
+                                {
+                                    scene.Height = (int)(bas * ecran);
+                                    b.Clic();
+                                    Dire("Infos vide : " + b.Nom, scene.DialogueOuvert.Elements.OfType<Libelle>().Count(t => t.Texte.Length > 0) >= 3, etat);
+                                    ControlerDialogue(scene.DialogueOuvert, scene, b.Nom + ", " + bas + ", " + langue + (portable ? " portable" : ""), largeur);
+                                    scene.FermerDialogue();
+                                }
+                            }
+
                             if (!(p is PageVentilos) || portable) continue;
 
                             // Vitesse fixe : pour tous, puis pour un ventilo, avec ou sans son propre réglage
@@ -156,8 +170,8 @@ namespace Alize.Essais
                         foreach (int largeur in new[] { 624, 700, 860, 1000, 1300 })
                         {
                             Echelle.Fenetre = 1;
-                            Echelle.Adapter((int)(largeur * ecran));
-                            var scene = new Scene { Size = new Size((int)(largeur * ecran), (int)(552 * ecran)) };
+                            Echelle.Adapter((int)(largeur * ecran), (int)(600 * ecran));
+                            var scene = new Scene { Size = new Size((int)(largeur * ecran), (int)(600 * ecran)) };
                             scene.DisposerFixes = l => scene.HautPage = Echelle.D(Bandeau.Fin);
                             var p = new PageBienvenue(version, true, etat == "chaud", portable);
                             scene.Montrer(p);

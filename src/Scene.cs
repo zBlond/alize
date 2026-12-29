@@ -14,7 +14,9 @@ namespace Alize
         public Scene Scene;
         public RectangleF Zone; // en pixels, dans le repère de la page
         public bool Visible = true;
-        public string Bulle;    // explication au survol
+        public string Bulle;    // au survol, pour une icône sans texte ou un détail en direct
+        public string Aide;     // explication, dans la fenêtre « Infos » de sa carte
+        public string Sujet;    // ce qu'elle explique, si ce n'est pas Nom
         public string Nom = ""; // lu par les lecteurs d'écran
         public AccessibleRole Role = AccessibleRole.StaticText;
 
@@ -120,10 +122,6 @@ namespace Alize
             return Metre.Largeur(texte, Police.De(taille, graisse));
         }
 
-        protected static float MesurerHauteur(string texte, int taille, int graisse, float largeur)
-        {
-            return Metre.Hauteur(texte, Police.De(taille, graisse), largeur);
-        }
     }
 
     /// <summary>Mesure des textes sans avoir besoin d'une fenêtre.</summary>
@@ -203,6 +201,7 @@ namespace Alize
 
         public bool SansCadre;       // la barre de titre de Windows est retirée : le bandeau la remplace
         public Action DialogueChange;
+        public Action TailleFinie;   // la fenêtre vient de finir de changer de taille
 
         // le dialogue est posé sur la page, floutée une fois pour toutes à son ouverture
         private int[] _depoli;
@@ -235,6 +234,7 @@ namespace Alize
                 _finTaille.Stop();
                 Relief.EnMouvement = false;
                 Reorganiser();
+                if (TailleFinie != null) TailleFinie();
             };
             _fumees.Tick += (s, e) => AvancerFumees();
             _champ.KeyDown += (s, e) =>
@@ -445,7 +445,7 @@ namespace Alize
             if (Width < 10 || Height < 10) return; // fenêtre réduite dans la barre des tâches
             FermerChoix();
             FinirChamp(true);
-            Echelle.Adapter(Width);
+            Echelle.Adapter(Width, Height);
             Relief.EnMouvement = _toile != null; // la première fois, on fait tout de suite au propre
             Reorganiser();
             _finTaille.Stop();
@@ -458,6 +458,17 @@ namespace Alize
             if (Width < 10 || Height < 10) return Theme.Hex(0x0E0F13);
             _fond.Preparer(Width, Height);
             return _fond.Image.GetPixel(Width / 2, 1);
+        }
+
+        /// <summary>Fenêtre cachée : les grandes images ne servent plus, elles se referont à la réouverture.</summary>
+        public void Liberer()
+        {
+            if (_decor != null) _decor.Dispose();
+            if (_toile != null) _toile.Dispose();
+            _decor = null;
+            _toile = null;
+            _depoli = null;
+            _decorPerime = true;
         }
 
         public void Rafraichir()
@@ -621,8 +632,8 @@ namespace Alize
             Dessiner(g, _fixes.Where(e => e is BoutonFenetre).ToList(), clip);
             if (_dialogue != null)
             {
-                if (Theme.Transparent) Relief.Depoli(g, _dialogue.Cadre, D(22));
-                else Relief.Dialogue(g, _dialogue.Cadre, D(22));
+                if (Theme.Transparent) Relief.Depoli(g, _dialogue.Cadre, D(18));
+                else Relief.Dialogue(g, _dialogue.Cadre, D(18));
                 Dessiner(g, _dialogue.Elements, clip);
             }
 
@@ -654,7 +665,7 @@ namespace Alize
             Rectangle z = Rectangle.Intersect(cadre, clip);
             if (z.Width < 1 || z.Height < 1) return;
             int[] page = Toile.Lire(_toile.Image, z);
-            float rayon = D(22);
+            float rayon = D(18);
             for (int j = 0; j < z.Height; j++)
                 for (int i = 0; i < z.Width; i++)
                 {
@@ -840,11 +851,6 @@ namespace Alize
             _champ.BringToFront();
             _champ.Focus();
             _champ.SelectAll();
-        }
-
-        public bool Edite(Element e)
-        {
-            return _champ.Visible && _champ.AccessibleName == e.Nom;
         }
 
         private void FinirChamp(bool garder)
@@ -1276,7 +1282,7 @@ namespace Alize
 
             public override AccessibleObject Parent { get { return _parent; } }
             public override string Name { get { return _e.Nom; } set { } }
-            public override string Description { get { return _e.Bulle; } }
+            public override string Description { get { return _e.Bulle ?? _e.Aide; } }
             public override string Value { get { return _e.Valeur; } set { } }
             public override AccessibleRole Role { get { return _e.Role; } }
             public override string DefaultAction { get { return _e.Cliquable ? Langue.T("Appuyer") : null; } }

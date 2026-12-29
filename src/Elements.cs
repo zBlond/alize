@@ -65,7 +65,7 @@ namespace Alize
 
     internal enum Genre { Vif, Verre, Choisi }
 
-    /// <summary>Bouton en relief. 40 de haut pour l'action de la page, 34 pour les autres, 28 pour une pastille.</summary>
+    /// <summary>Bouton en relief. 38 de haut pour l'action de la page, 34 pour les autres, 32 sur une ligne de titre, 28 pour une pastille.</summary>
     internal sealed class Bouton : Element
     {
         private string _texte;
@@ -114,7 +114,7 @@ namespace Alize
 
         public float Largeur
         {
-            get { return (float)Math.Ceiling(Metre.Largeur(_texte, Police.De(Taille, 600))) + D(Haut >= 40 ? 44 : Haut >= 34 ? 34 : 26) + (Fleche ? D(16) : 0); }
+            get { return (float)Math.Ceiling(Metre.Largeur(_texte, Police.De(Taille, 600))) + D(0.8f * Haut) + (Fleche ? D(16) : 0); }
         }
 
         /// <summary>Place le bouton d'après son bord droit.</summary>
@@ -140,10 +140,10 @@ namespace Alize
             }
             else
             {
-                bool vif = _genre == Genre.Vif;
-                if (_genre == Genre.Choisi) Relief.Choisi(g, Zone, Zone.Height / 2, Survol, Enfonce);
-                else Relief.Bouton(g, Zone, Zone.Height / 2, vif ? Theme.Vif : Relief.Vitre, vif, Survol, Enfonce);
-                encre = vif ? Theme.Encre : _genre == Genre.Choisi ? Theme.Texte : Theme.SurBouton;
+                if (_genre == Genre.Vif) Relief.Principal(g, Zone, Zone.Height / 2, Survol, Enfonce);
+                else if (_genre == Genre.Choisi) Relief.Choisi(g, Zone, Zone.Height / 2, Survol, Enfonce);
+                else Relief.Bouton(g, Zone, Zone.Height / 2, Relief.Vitre, false, Survol, Enfonce);
+                encre = _genre == Genre.Verre ? Theme.SurBouton : Theme.Texte;
             }
 
             RectangleF t = Zone;
@@ -167,7 +167,7 @@ namespace Alize
         }
     }
 
-    /// <summary>Barre de verre en relief, avec une pastille ivoire qui glisse sur le choix.</summary>
+    /// <summary>Barre de verre en relief, avec une pastille teintée qui glisse sur le choix. Chaque case suit la largeur de son texte.</summary>
     internal sealed class Segments : Element
     {
         private string[] _noms;
@@ -211,16 +211,37 @@ namespace Alize
             }
         }
 
-        public float LargeurIdeale(int marge)
+        /// <summary>Largeur de la barre, avec cette marge autour de chaque texte.</summary>
+        public float LargeurIdeale(int marge = 30)
         {
-            Font f = Police.De(15, 600);
-            return (float)Math.Ceiling(_noms.Max(n => Metre.Largeur(n, f)) + D(marge)) * _noms.Length + D(8);
+            return Mots.Sum() + _noms.Length * D(marge) + D(8);
         }
 
+        private float[] _mots;   // largeur de chaque texte
+        private string[] _mesures;
+        private float _facteur;
+
+        private float[] Mots
+        {
+            get
+            {
+                if (_mots != null && _mesures == _noms && _facteur == Echelle.Facteur) return _mots;
+                Font f = Police.De(15, 600);
+                _mesures = _noms;
+                _facteur = Echelle.Facteur;
+                return _mots = _noms.Select(n => (float)Math.Ceiling(Metre.Largeur(n, f))).ToArray();
+            }
+        }
+
+        /// <summary>Place d'une case. Entre deux cases, la pastille passe de la largeur de l'une à celle de l'autre.</summary>
         private RectangleF Case(float i)
         {
-            float m = D(4), l = (Zone.Width - 2 * m) / _noms.Length;
-            return new RectangleF(Zone.X + m + i * l, Zone.Y + m, l, Zone.Height - 2 * m);
+            float m = D(4), marge = (Zone.Width - 2 * m - Mots.Sum()) / _noms.Length;
+            int a = Math.Max(0, Math.Min(_noms.Length - 1, (int)i)), b = Math.Min(_noms.Length - 1, a + 1);
+            float x = Zone.X + m, reste = i - a;
+            for (int k = 0; k < a; k++) x += Mots[k] + marge;
+            float l = Mots[a] + marge, suivante = Mots[b] + marge;
+            return new RectangleF(x + reste * l, Zone.Y + m, l + reste * (suivante - l), Zone.Height - 2 * m);
         }
 
         public override bool Animer(float dt)
@@ -251,7 +272,7 @@ namespace Alize
                 RectangleF r = Case(i);
                 if (Actif && i == _survole && i != _choisi) Peindre.Remplir(g, r, r.Height / 2, Color.FromArgb((int)(22 * Survol), 255, 255, 255));
                 Color encre = !Actif ? Encre(Theme.SurBouton) : i == _choisi ? Theme.Texte : Theme.SurBouton;
-                Peindre.Texte(g, _noms[i], Police.De(15, 600), encre, RectangleF.Inflate(r, -D(3), 0), StringAlignment.Center);
+                Peindre.Texte(g, _noms[i], Police.De(15, 600), encre, r, StringAlignment.Center);
             }
         }
 
@@ -297,7 +318,7 @@ namespace Alize
         }
     }
 
-    /// <summary>Réglage oui ou non : le texte à gauche, l'interrupteur de 40 sur 22 à droite. Toute la ligne se clique.</summary>
+    /// <summary>Réglage oui ou non : l'interrupteur de 40 sur 22 à gauche, son texte à côté. Toute la ligne se clique.</summary>
     internal sealed class Interrupteur : Element
     {
         private bool _oui;
@@ -305,10 +326,12 @@ namespace Alize
         private readonly string _texte;
         public Action<bool> Change;
 
-        public Interrupteur(string texte, string bulle, Action<bool> change)
+        public const int Ligne = 40, Pas = 44; // hauteur d'une ligne, et d'une ligne à la suivante
+
+        public Interrupteur(string texte, string aide, Action<bool> change)
         {
             _texte = Nom = texte;
-            Bulle = bulle;
+            Aide = aide;
             Change = change;
             Role = AccessibleRole.CheckButton;
         }
@@ -346,9 +369,9 @@ namespace Alize
         public override void Dessiner(Graphics g)
         {
             if (_texte.Length > 0)
-                Peindre.Texte(g, _texte, Police.De(15, 500), Encre(Theme.Texte), new RectangleF(Zone.X, Zone.Y, Zone.Width - D(54), Zone.Height));
+                Peindre.Texte(g, _texte, Police.De(15, 500), Encre(Theme.Texte), new RectangleF(Zone.X + D(54), Zone.Y, Zone.Width - D(54), Zone.Height));
 
-            var r = new RectangleF(Zone.Right - D(40), Zone.Y + (Zone.Height - D(22)) / 2, D(40), D(22));
+            var r = new RectangleF(Zone.X, Zone.Y + (Zone.Height - D(22)) / 2, D(40), D(22));
             if (!Actif)
             {
                 Relief.Plat(g, r, r.Height / 2);
@@ -376,19 +399,20 @@ namespace Alize
     /// <summary>Valeur que l'on fait glisser.</summary>
     internal sealed class Reglette : Element
     {
+        private const int Bille = 20;
         private readonly string _texte, _unite;
         private readonly int _min, _max, _pas;
         private int _valeur;
         public Action<int> Change;
 
-        public Reglette(string texte, int min, int max, int pas, string unite, string bulle, Action<int> change)
+        public Reglette(string texte, int min, int max, int pas, string unite, string aide, Action<int> change)
         {
             _texte = Nom = texte;
             _min = min;
             _max = max;
             _pas = pas;
             _unite = unite;
-            Bulle = bulle;
+            Aide = aide;
             Change = change;
             Role = AccessibleRole.Slider;
         }
@@ -414,9 +438,9 @@ namespace Alize
             Peindre.Texte(g, _texte, Police.De(15, 500), Encre(Theme.Texte), haut);
             Peindre.Texte(g, _valeur + _unite, Police.De(15, 600), Encre(Theme.Texte), haut, StringAlignment.Far);
 
-            float d = D(18), y = Zone.Y + D(40), x0 = Zone.X + d / 2, l = Zone.Width - d;
+            float d = D(Bille), y = Zone.Y + D(40), x0 = Zone.X + d / 2, l = Zone.Width - d;
             float t = (_valeur - _min) / (float)(_max - _min), x = x0 + l * t;
-            var barre = new RectangleF(Zone.X, y - D(3), Zone.Width, D(6));
+            var barre = new RectangleF(Zone.X, y - D(4), Zone.Width, D(8));
             if (!Actif)
             {
                 Relief.Plat(g, barre, barre.Height / 2);
@@ -431,7 +455,7 @@ namespace Alize
 
         private void Placer(PointF p)
         {
-            float t = Courbes.Borner((p.X - Zone.X - D(9)) / Math.Max(1, Zone.Width - D(18)), 0, 1);
+            float t = Courbes.Borner((p.X - Zone.X - D(Bille) / 2f) / Math.Max(1, Zone.Width - D(Bille)), 0, 1);
             Changer(_min + (int)Math.Round(t * (_max - _min) / _pas) * _pas);
         }
 
@@ -471,7 +495,7 @@ namespace Alize
 
         private RectangleF Rond(int i)
         {
-            float d = D(28), pas = (Zone.Height - d - D(12)) / 4;
+            float d = D(24), pas = (Zone.Height - d - D(12)) / 4;
             return new RectangleF(Zone.X + (Zone.Width - d) / 2, Zone.Y + D(6) + i * pas, d, d);
         }
 
@@ -548,30 +572,35 @@ namespace Alize
             }
         }
 
-        private RectangleF Ecran { get { return new RectangleF(Zone.X, Zone.Y, Zone.Width, Zone.Height); } }
+        public const int Largeur = 138, Hauteur = 80;
 
         private RectangleF Case(int i)
         {
-            float w = D(46), h = D(20), m = D(9);
-            RectangleF e = Ecran;
+            float w = D(38), h = D(13), m = D(8);
+            RectangleF e = Zone;
             return new RectangleF(i % 2 == 0 ? e.X + m : e.Right - m - w, i < 2 ? e.Y + m : e.Bottom - m - h, w, h);
         }
 
         public override void Dessiner(Graphics g)
         {
-            Relief.Plat(g, Ecran, D(12));
+            Relief.Plat(g, Zone, D(11));
             for (int i = 0; i < 4; i++)
             {
                 RectangleF r = Case(i);
                 if (!Actif) Relief.Plat(g, r, r.Height / 2);
-                else if (i == _coin) Relief.Choisi(g, r, r.Height / 2, 0, false);
+                else if (i == _coin)
+                {
+                    // Comme le vrai affichage : trois mesures côte à côte.
+                    Relief.Choisi(g, r, r.Height / 2, 0, false);
+                    for (int k = -1; k <= 1; k++) Peindre.Remplir(g, new RectangleF(r.X + r.Width / 2 + D(9) * k - D(3), r.Y + r.Height / 2 - D(1.25f), D(6), D(2.5f)), D(1), Theme.Texte);
+                }
                 else Relief.Bouton(g, r, r.Height / 2, Relief.Vitre, false, i == _survole ? Survol : 0, false);
             }
         }
 
         private int Sous(PointF p)
         {
-            RectangleF e = Ecran;
+            RectangleF e = Zone;
             if (!e.Contains(p)) return -1;
             return (p.X > e.X + e.Width / 2 ? 1 : 0) + (p.Y > e.Y + e.Height / 2 ? 2 : 0);
         }
@@ -709,7 +738,9 @@ namespace Alize
         public override void Dessiner(Graphics g)
         {
             float h = D(Ligne), tours = D(104);
-            float barre = Zone.X + (Zone.Width - tours) * 0.44f, fin = Zone.Right - tours - D(14);
+            // Les noms d'abord, tant que la barre garde un tiers de la place.
+            float place = Zone.Width - tours, noms = _vues.Count == 0 ? 0 : _vues.Max(v => Peindre.Largeur(g, v.Nom, Police.De(15, 500))) + D(16);
+            float barre = Zone.X + (float)Math.Round(Courbes.Borner(noms, place * 0.40f, place * 0.64f)), fin = Zone.Right - tours - D(14);
             for (int i = 0; i < _vues.Count; i++)
             {
                 VueVentilo v = _vues[i];
@@ -794,6 +825,7 @@ namespace Alize
             get { return _points; }
             set
             {
+                if (_tenu) return; // la main sur un point : c'est elle qui commande
                 _points = value.Select(p => new PointCourbe(p.T, p.P)).ToList();
                 Redessiner();
             }
@@ -915,6 +947,7 @@ namespace Alize
             if (!appuye || !_tenu) return;
             RectangleF z = Cadre;
             Bouger(_choisi, Tmin + (p.X - z.X) / z.Width * (Tmax - Tmin), (z.Bottom - p.Y) / z.Height * 100);
+            Prevenir(); // tout de suite, sans attendre qu'on relâche
         }
 
         public override void Relacher(PointF p)
@@ -943,7 +976,7 @@ namespace Alize
 
         private void Prevenir()
         {
-            if (Change != null) Change(Courbes.Assainir(_points));
+            if (Change != null) Change(Courbes.Assainir(_points.Select(p => new PointCourbe(p.T, p.P)).ToList()));
         }
     }
 
@@ -1108,15 +1141,20 @@ namespace Alize
     }
 
     /// <summary>
-    /// La barre du haut : le nom à gauche, les onglets au milieu, les boutons de la fenêtre à droite.
-    /// Elle remplace la barre de titre de Windows, et c'est par elle qu'on déplace la fenêtre.
+    /// La barre du haut : le nom à gauche, les onglets au milieu, les boutons de la fenêtre à droite. Elle remplace la barre de
+    /// titre de Windows, et c'est par elle qu'on déplace la fenêtre. Avec le thème Transparent, elle est posée sur sa propre vitre.
     /// </summary>
     internal sealed class Bandeau : Element
     {
-        public const int Haut = 12, Epaisseur = 52, Fin = Haut + Epaisseur + 12;
+        public const int Haut = 12, Onglets = 44;
+        public static int Epaisseur { get { return Theme.Transparent ? Onglets + 12 : Onglets; } }
+        public static int Fin { get { return Haut + Epaisseur + 12; } }
+        private static int Bord { get { return Theme.Transparent ? 14 : 0; } }
+
         public float Fumee = 0.6f;
-        public int Boutons = 3;
-        public float Limite; // là où commence ce qu'il y a après le nom
+        public RectangleF Commandes; // la petite barre en relief qui porte les boutons de la fenêtre
+        public float Limite;         // là où commence ce qu'il y a après le nom
+        public float Fermeture;      // là où commencent les boutons de droite
 
         public Bandeau()
         {
@@ -1126,53 +1164,50 @@ namespace Alize
         /// <summary>Place réservée au nom, dans la barre.</summary>
         public static float LargeurNom
         {
-            get { return D(54) + Metre.Largeur("Alizé", Police.De(17, 700)) + D(9) + Metre.Largeur(Programme.Version, Police.De(13, 400)); }
-        }
-
-        /// <summary>Petite barre en relief qui porte les boutons de la fenêtre.</summary>
-        public RectangleF Commandes
-        {
-            get { return new RectangleF(Zone.Right - D(9 + Boutons * 34 + 4), Zone.Y + D(9), D(Boutons * 34 + 4), D(34)); }
+            get { return D(Bord + 38) + Metre.Largeur("Alizé", Police.De(17, 700)) + D(8) + Metre.Largeur(Programme.Version, Police.De(13, 400)); }
         }
 
         /// <summary>Place la barre et ses boutons, puis les onglets : au milieu, ou décalés quand la fenêtre est étroite.</summary>
         public void Disposer(float largeur, Segments onglets, params BoutonFenetre[] boutons)
         {
             Zone = new RectangleF(D(24), D(Haut), largeur - 2 * D(24), D(Epaisseur));
-            Boutons = boutons.Length;
-            RectangleF c = Commandes;
-            for (int i = 0; i < boutons.Length; i++) boutons[i].Zone = new RectangleF(c.X + D(2) + i * D(34), c.Y, D(34), c.Height);
-            Limite = c.X;
+            BoutonFenetre petite = boutons.FirstOrDefault(b => b.Quoi == Commande.Petite);
+            BoutonFenetre[] barre = boutons.Where(b => b != petite).ToArray();
+            float h = D(34), y = (float)Math.Round(Zone.Y + (Zone.Height - h) / 2), l = D(6) + barre.Length * D(36);
+            Commandes = new RectangleF(Zone.Right - D(Bord * 0.7f) - l, y, l, h);
+            for (int i = 0; i < barre.Length; i++) barre[i].Zone = new RectangleF(Commandes.X + D(3) + i * D(36), y, D(36), h);
+            Fermeture = Commandes.X;
+            if (petite != null)
+            {
+                petite.Zone = new RectangleF(Commandes.X - D(8) - h, y, h, h);
+                Fermeture = petite.Zone.X;
+            }
+
+            Limite = Fermeture;
             if (onglets == null) return;
-            float w = Math.Max(D(500), onglets.LargeurIdeale(36)), h = D(40), droite = c.X - D(10);
-            if (w > largeur - 2 * (largeur - droite)) w = Math.Max(onglets.LargeurIdeale(30), Math.Min(w, droite - Zone.X - LargeurNom - D(12)));
-            w = Math.Min(w, droite - Zone.X - D(8));
+            float w = onglets.LargeurIdeale(), t = D(Onglets), droite = Fermeture - D(12), gauche = Zone.X + D(Bord / 2);
+            w = Math.Min(w, droite - gauche);
             float x = Math.Min((largeur - w) / 2, droite - w);
-            onglets.Zone = new RectangleF((float)Math.Round(Math.Max(Zone.X + D(8), x)), Zone.Y + (Zone.Height - h) / 2, w, h);
+            onglets.Zone = new RectangleF((float)Math.Round(Math.Max(gauche, x)), Zone.Y + (Zone.Height - t) / 2, w, t);
             Limite = onglets.Zone.X;
         }
 
         public override void Dessiner(Graphics g)
         {
-            Relief.Panneau(g, Zone, Zone.Height / 2, Fumee);
-            float place = Limite - Zone.X;
-            if (place >= D(54))
-            {
-                Logo(g, new RectangleF(Zone.X + D(18), Zone.Y + (Zone.Height - D(26)) / 2, D(26), D(26)));
-                if (place >= LargeurNom + D(6))
-                {
-                    Font nom = Police.De(17, 700);
-                    float l = Metre.Largeur("Alizé", nom);
-                    Peindre.Texte(g, "Alizé", nom, Theme.Texte, new RectangleF(Zone.X + D(54), Zone.Y, l + 4, Zone.Height));
-                    Peindre.Texte(g, Programme.Version, Police.De(13, 400), Theme.Secondaire, new RectangleF(Zone.X + D(54) + l + D(9), Zone.Y + D(1), D(60), Zone.Height));
-                }
-            }
+            if (Theme.Transparent) Relief.Panneau(g, Zone, Zone.Height / 2, Fumee);
+            float place = Limite - Zone.X, x = Zone.X + D(Bord);
+            if (place < D(Bord + 34)) return;
+            Logo(g, new RectangleF(x + D(2), Zone.Y + (Zone.Height - D(26)) / 2, D(26), D(26)));
+            if (place < LargeurNom + D(6)) return;
+            Font nom = Police.De(17, 700);
+            float l = Metre.Largeur("Alizé", nom);
+            Peindre.Texte(g, "Alizé", nom, Theme.Texte, new RectangleF(x + D(38), Zone.Y, l + 4, Zone.Height));
+            Peindre.Texte(g, Programme.Version, Police.De(13, 400), Theme.Secondaire, new RectangleF(x + D(38) + l + D(8), Zone.Y + D(1), D(60), Zone.Height));
         }
 
         public void DessinerCommandes(Graphics g)
         {
-            RectangleF c = Commandes;
-            Relief.Bouton(g, c, c.Height / 2, Relief.Vitre, false, 0, false);
+            Relief.Bouton(g, Commandes, Commandes.Height / 2, Relief.Vitre, false, 0, false);
         }
 
         /// <summary>La courbe de l'icône, dans la couleur choisie.</summary>
@@ -1222,11 +1257,11 @@ namespace Alize
         public override void Dessiner(Graphics g)
         {
             float u = Echelle.Facteur, x = Zone.X + Zone.Width / 2, y = Zone.Y + Zone.Height / 2 + (Enfonce ? D(1) : 0), r = 5 * u;
-            if (Survol > 0.01f)
+            if (_c == Commande.Petite) Relief.Bouton(g, Zone, Zone.Height / 2, Relief.Vitre, false, Survol, Enfonce); // à part des trois autres
+            else if (Survol > 0.01f)
             {
-                float d = D(26);
                 Color c = _c == Commande.Fermer ? Theme.Alerte : Color.White;
-                Peindre.Remplir(g, new RectangleF(x - d / 2, y - d / 2, d, d), d / 2, Theme.Alpha(c, Survol * (_c == Commande.Fermer ? 0.85f : 0.16f)));
+                Peindre.Remplir(g, RectangleF.Inflate(Zone, 0, -D(3)), Zone.Height / 2 - D(3), Theme.Alpha(c, Survol * (_c == Commande.Fermer ? 0.85f : 0.16f)));
             }
 
             Color encre = _c == Commande.Fermer && Survol > 0.5f ? Theme.Encre : Theme.SurBouton;

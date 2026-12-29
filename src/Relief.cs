@@ -76,16 +76,27 @@ namespace Alize
         /// </summary>
         public static void Choisi(Graphics g, RectangleF r, float rayon, float survol, bool enfonce)
         {
-            Color vif = Theme.Vif, fond = Theme.Teinte;
+            Teinter(g, r, rayon, Theme.Teinte, 0.58f, 0.34f, 3, survol, enfonce);
+        }
+
+        /// <summary>Bouton de l'action principale : le même verre teinté, plus soutenu. En couleur pleine, il écrasait la page.</summary>
+        public static void Principal(Graphics g, RectangleF r, float rayon, float survol, bool enfonce)
+        {
+            Teinter(g, r, rayon, Theme.TeinteForte, 0.62f, 0.44f, 3.5f, survol, enfonce);
+        }
+
+        private static void Teinter(Graphics g, RectangleF r, float rayon, Color fond, float force, float ombre, float h, float survol, bool enfonce)
+        {
+            Color vif = Theme.Vif;
             var m = new Matiere
             {
                 R = fond.R / 255f, G = fond.G / 255f, B = fond.B / 255f, A = 1,
-                Force = 0.58f, Enfonce = enfonce,
-                Ombre = enfonce ? 0 : 0.34f, FlouOmbre = 8, DecalageOmbre = 3,
+                Force = force, Enfonce = enfonce,
+                Ombre = enfonce ? 0 : ombre, FlouOmbre = 2.6f * h, DecalageOmbre = h,
                 TeinteR = vif.R / 255f, TeinteG = vif.G / 255f, TeinteB = vif.B / 255f, TeinteHaut = 0.76f, TeinteBas = 0.56f
             };
             if (enfonce) r.Y += Math.Max(1, Echelle.D(1));
-            Poser(g, r, rayon, m, "s" + fond.ToArgb() + (enfonce ? "e" : ""));
+            Poser(g, r, rayon, m, "s" + fond.ToArgb() + "f" + force + (enfonce ? "e" : ""));
             if (survol > 0.01f) Peindre.Remplir(g, Entier(r), rayon, Theme.Alpha(vif, 0.10f * survol));
         }
 

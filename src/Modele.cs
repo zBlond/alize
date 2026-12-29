@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Threading;
 
 namespace Alize
 {
@@ -171,6 +172,10 @@ namespace Alize
         [DataMember] public List<ReglageVentilo> Ventilos;
         [DataMember] public bool GraphiqueEnMarche;     // les ventilos de la carte graphique ne s'arrêtent plus au repos
         [DataMember] public int VitesseGraphique = 30;  // leur vitesse la plus basse, en %
+        [DataMember] public int LargeurFenetre, HauteurFenetre; // retrouvée à l'ouverture, sans le zoom de Windows ; 0 : taille de départ
+        [DataMember] public bool Agrandie;
+
+        public bool Perdus; // le fichier et son secours étaient illisibles : on est reparti de zéro
 
         [OnDeserializing]
         private void AvantLecture(StreamingContext c)
@@ -227,8 +232,8 @@ namespace Alize
                 return null;
             }
 
-            Reglages r = Fichiers.LireJson<Reglages>(chemin);
-            if (r == null || (r.Appli != "Alizé" && r.Appli != AncienNom.Nom)) return null;
+            Reglages r = Fichiers.LireJson<Reglages>(chemin, false);
+            if (r == null || r.Appli != "Alizé") return null;
             r.Assainir();
             return r;
         }
@@ -243,7 +248,7 @@ namespace Alize
             TypePc = Borner(TypePc, 0, 2);
             if (CodeLangue != "fr" && CodeLangue != "en") CodeLangue = "";
             VitesseMini = Borner(VitesseMini, (int)Courbes.Plancher, 60);
-            Theme = Theme == "sombre" || Theme == "classique" ? "classique" : "transparent"; // « sombre » jusqu'à la 0.3
+            Theme = Theme == "classique" ? "classique" : "transparent";
             Taille = Borner((int)Math.Round(Taille / 10.0) * 10, 90, 120);
             if (SansVerre == null) SansVerre = "";
             if (AvecVerre == null) AvecVerre = "";
@@ -266,6 +271,8 @@ namespace Alize
             CourbePerso = Courbes.Assainir(CourbePerso);
             Fixe = Fixe <= 0 ? 0 : Borner(Fixe, (int)Courbes.Plancher, 100);
             VitesseGraphique = Borner(VitesseGraphique, (int)Courbes.Plancher, 100);
+            LargeurFenetre = Borner(LargeurFenetre, 0, 8000);
+            HauteurFenetre = Borner(HauteurFenetre, 0, 8000);
             Ventilos = (Ventilos ?? new List<ReglageVentilo>())
                 .Where(v => v != null && !string.IsNullOrEmpty(v.Id))
                 .GroupBy(v => v.Id).Select(g => g.First()).ToList();
@@ -310,7 +317,17 @@ namespace Alize
 
         public static Reglages Lire(string chemin)
         {
-            Reglages r = Fichiers.LireJson<Reglages>(chemin) ?? new Reglages();
+            Reglages r = Fichiers.LireJson<Reglages>(chemin);
+            if (r == null)
+            {
+                r = new Reglages();
+                r.Perdus = File.Exists(chemin);
+                // Rien n'est lisible : on repart de zéro, mais on garde l'ancien fichier de côté.
+                if (r.Perdus)
+                    try { File.Copy(chemin, Fichiers.Illisible(chemin), true); }
+                    catch (Exception e) { Journal.Ecrire("Réglages illisibles non gardés", e); }
+            }
+
             r.Assainir();
             if (r.TypePc == 0) r.ChoisirType(Systeme.Batterie);
             return r;
@@ -319,6 +336,12 @@ namespace Alize
         public bool Enregistrer(string chemin)
         {
             return Fichiers.EcrireJson(chemin, this);
+        }
+
+        /// <summary>Dans un fichier choisi par l'utilisateur : rien d'autre à côté.</summary>
+        public bool Exporter(string chemin)
+        {
+            return Fichiers.EcrireJson(chemin, this, false);
         }
 
         /// <summary>
@@ -482,40 +505,204 @@ namespace Alize
         }
     }
 
-    /// <summary>Lecture et écriture de petits fichiers, sans jamais laisser un fichier à moitié écrit.</summary>
+    /// <summary>
+    /// Lecture et écriture de petits fichiers. À chaque instant, au moins une version complète est sur le disque : la nouvelle
+    /// est écrite à côté, puis prend la place de l'ancienne, qui reste en secours.
+    /// </summary>
     internal static class Fichiers
     {
-        public static T LireJson<T>(string chemin) where T : class
+        public static string Nouveau(string chemin) { return chemin + ".nouveau"; }
+        public static string Secours(string chemin) { return chemin + ".secours"; }
+        public static string Illisible(string chemin) { return chemin + ".illisible"; }
+
+        /// <summary>Lit le fichier. S'il est abîmé ou absent, sa version de secours. Null si rien n'est lisible.</summary>
+        public static T LireJson<T>(string chemin, bool secours = true) where T : class
         {
-            try
+            // Une version neuve encore à côté : l'appli a été coupée juste avant de la mettre en place.
+            if (secours && File.Exists(Nouveau(chemin)) && (!File.Exists(chemin) || File.GetLastWriteTimeUtc(Nouveau(chemin)) >= File.GetLastWriteTimeUtc(chemin)))
             {
-                if (!File.Exists(chemin)) return null;
-                using (FileStream f = File.OpenRead(chemin))
-                    return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(f);
+                T neuve = Lire<T>(Nouveau(chemin), false);
+                if (neuve != null) return neuve;
             }
-            catch (Exception e)
+
+            T valeur = Lire<T>(chemin, true);
+            if (valeur != null || !secours || !File.Exists(Secours(chemin))) return valeur;
+            valeur = Lire<T>(Secours(chemin), true);
+            if (valeur != null) Journal.Ecrire("Version de secours reprise : " + Path.GetFileName(chemin));
+            return valeur;
+        }
+
+        private static T Lire<T>(string chemin, bool noter) where T : class
+        {
+            for (int essai = 1; ; essai++)
             {
-                Journal.Ecrire("Fichier illisible : " + Path.GetFileName(chemin), e);
-                return null;
+                try
+                {
+                    if (!File.Exists(chemin)) return null;
+                    using (FileStream f = File.OpenRead(chemin))
+                        return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(f);
+                }
+                catch (Exception e)
+                {
+                    // Un antivirus peut tenir le fichier un instant.
+                    if (e is IOException && essai < 4)
+                    {
+                        Thread.Sleep(60 * essai);
+                        continue;
+                    }
+
+                    if (noter) Journal.Ecrire("Fichier illisible : " + Path.GetFileName(chemin), e);
+                    return null;
+                }
             }
         }
 
-        public static bool EcrireJson<T>(string chemin, T valeur)
+        /// <summary>
+        /// Au lancement : termine une écriture interrompue, remplace un fichier abîmé par son secours, et fait le premier secours.
+        /// Un seul programme à la fois doit l'appeler.
+        /// </summary>
+        public static void Reparer<T>(string chemin) where T : class
+        {
+            try
+            {
+                T bonne = LireJson<T>(chemin);
+                if (bonne == null) return;
+                bool sain = Lire<T>(chemin, false) != null;
+                if (!sain && File.Exists(chemin))
+                {
+                    File.Copy(chemin, Illisible(chemin), true);
+                    File.Delete(chemin);
+                }
+
+                if ((!sain || File.Exists(Nouveau(chemin))) && !EcrireJson(chemin, bonne)) return;
+                if (!File.Exists(Secours(chemin))) File.Copy(chemin, Secours(chemin), true);
+            }
+            catch (Exception e)
+            {
+                Journal.Ecrire("Réparation : " + Path.GetFileName(chemin), e);
+            }
+        }
+
+        public static bool EcrireJson<T>(string chemin, T valeur, bool secours = true)
         {
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(chemin));
-                string provisoire = chemin + ".nouveau";
-                using (FileStream f = File.Create(provisoire))
+                string neuf = Nouveau(chemin), garde = Secours(chemin);
+                using (FileStream f = File.Create(neuf))
+                {
                     new DataContractJsonSerializer(typeof(T)).WriteObject(f, valeur);
-                if (File.Exists(chemin)) File.Delete(chemin);
-                File.Move(provisoire, chemin);
+                    f.Flush(true); // sur le disque, pas seulement dans la mémoire de Windows : une coupure de courant ne le vide pas
+                }
+
+                if (!File.Exists(chemin)) File.Move(neuf, chemin);
+                else
+                {
+                    try
+                    {
+                        File.Replace(neuf, chemin, secours ? garde : null, true);
+                    }
+                    catch (Exception e)
+                    {
+                        if (!(e is IOException || e is PlatformNotSupportedException) || !File.Exists(neuf)) throw;
+                        // Certains disques ne savent pas échanger deux fichiers d'un coup. La version neuve reste à côté pendant ce temps.
+                        if (secours && File.Exists(chemin)) File.Copy(chemin, garde, true);
+                        File.Copy(neuf, chemin, true);
+                        File.Delete(neuf);
+                    }
+                }
+
                 return true;
             }
             catch (Exception e)
             {
                 Journal.Ecrire("Fichier non écrit : " + Path.GetFileName(chemin), e);
                 return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Enregistre chaque réglage dès qu'il change, sur son propre fil : l'interface n'attend jamais le disque.
+    /// Pendant qu'on fait glisser une barre, plusieurs changements partent ensemble, au plus 0,15 s après.
+    /// </summary>
+    internal sealed class Enregistreur
+    {
+        private const int Rythme = 150;
+        private static readonly int[] Attentes = { 200, 600 }; // entre deux essais quand l'écriture échoue
+        private readonly object _verrou = new object(), _ecriture = new object();
+        private readonly Func<Reglages, bool> _ecrire;
+        private readonly AutoResetEvent _reveil = new AutoResetEvent(false);
+        private Reglages _attend; // ce qui n'est pas encore sur le disque
+        private bool _echec, _parti;
+
+        /// <summary>Appelé quand ça ne s'enregistre plus (vrai), puis quand c'est revenu (faux). Pas depuis le fil de l'interface.</summary>
+        public Action<bool> Change;
+
+        public Enregistreur(Func<Reglages, bool> ecrire)
+        {
+            _ecrire = ecrire;
+        }
+
+        public bool Echec { get { lock (_verrou) return _echec; } }
+
+        public void Demander(Reglages r)
+        {
+            Reglages copie = r.Copie();
+            lock (_verrou)
+            {
+                _attend = copie;
+                if (!_parti)
+                {
+                    _parti = true;
+                    new Thread(Boucle) { IsBackground = true, Name = "Alizé - réglages" }.Start();
+                }
+            }
+
+            _reveil.Set();
+        }
+
+        private void Boucle()
+        {
+            while (true)
+            {
+                _reveil.WaitOne(Echec ? 15000 : Timeout.Infinite); // après un échec, on réessaie même sans nouveau changement
+                Ecrire(Attentes);
+                Thread.Sleep(Rythme);
+            }
+        }
+
+        /// <summary>À la fermeture : écrit tout de suite ce qui reste. Faux si ce n'est pas possible.</summary>
+        public bool Vider()
+        {
+            return Ecrire(new[] { 80, 80 });
+        }
+
+        private bool Ecrire(int[] attentes)
+        {
+            lock (_ecriture) // un seul à la fois : la fermeture attend la fin d'une écriture en cours
+            {
+                bool fait = false, change;
+                for (int essai = 0; essai <= attentes.Length && !fait; essai++)
+                {
+                    if (essai > 0) Thread.Sleep(attentes[essai - 1]);
+                    Reglages r;
+                    lock (_verrou) r = _attend;
+                    if (r == null) return true;
+                    fait = _ecrire(r);
+                    if (!fait) continue;
+                    lock (_verrou)
+                        if (_attend == r) _attend = null; // changé pendant l'écriture : il repartira au tour suivant
+                }
+
+                lock (_verrou)
+                {
+                    change = _echec == fait;
+                    _echec = !fait;
+                }
+
+                if (change && Change != null) Change(!fait);
+                return fait;
             }
         }
     }

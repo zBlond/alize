@@ -18,7 +18,7 @@ Les températures de ton PC et le réglage de tes ventilos, dans une seule appli
 
 Télécharge [Alize.exe](https://github.com/zBlond/alize/releases/latest/download/Alize.exe) et ouvre-le. Il faut Windows 10 ou 11, en 64 bits.
 
-L'appli n'est pas signée, donc Windows affiche un avertissement : « Informations complémentaires », puis « Exécuter quand même ». Chaque `Alize.exe` est fabriqué par GitHub à partir du code de cette page.
+L'appli n'est pas signée, donc Windows affiche un avertissement : « Informations complémentaires », puis « Exécuter quand même ». À chaque envoi de code, GitHub vérifie qu'il se fabrique sans erreur. L'empreinte SHA-256 du fichier est affichée à côté de chaque version, pour le contrôler.
 
 **Tu joues sur FACEIT ?** N'installe pas Alizé : son anti-triche refuse PawnIO, le pilote qui lit les capteurs.
 
