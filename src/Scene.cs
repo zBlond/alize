@@ -748,8 +748,9 @@ namespace Alize
         {
             if (_avis == null) return;
             Font f = Police.De(15, 500);
-            float l = Math.Min(Width - D(60), Peindre.Largeur(g, _avis, f) + D(44));
-            var r = new RectangleF((Width - l) / 2, Height - D(66), l, D(42));
+            // En haut à droite, sous la barre : il ne cache ni le bouton qu'on vient de toucher, ni les onglets.
+            float l = Math.Min(Width - 2 * D(24), Peindre.Largeur(g, _avis, f) + D(44));
+            var r = new RectangleF(Width - D(24) - l, HautPage + D(8), l, D(42));
             Relief.Dialogue(g, r, r.Height / 2);
             Peindre.Texte(g, _avis, f, Theme.Texte, RectangleF.Inflate(r, -D(18), 0), StringAlignment.Center);
         }
@@ -1194,9 +1195,10 @@ namespace Alize
 
             if (_focus != null && _clavier && _focus.Actif && _focus.Visible)
             {
-                if (_focus.Touche(k))
+                Element vise = _focus; // changer la langue ou le type de PC refait les pages : _focus peut disparaître
+                if (vise.Touche(k))
                 {
-                    Invalider(_focus);
+                    if (_focus == vise) Invalider(vise);
                     e.Handled = true;
                     return;
                 }

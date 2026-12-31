@@ -326,6 +326,9 @@ namespace Alize
         private readonly string _texte;
         public Action<bool> Change;
 
+        /// <summary>Place prise par l'interrupteur et son texte.</summary>
+        public float LargeurTexte { get { return D(54) + (float)Math.Ceiling(Metre.Largeur(_texte, Police.De(15, 500))) + D(2); } }
+
         public const int Ligne = 40, Pas = 44; // hauteur d'une ligne, et d'une ligne à la suivante
 
         public Interrupteur(string texte, string aide, Action<bool> change)
@@ -399,19 +402,24 @@ namespace Alize
     /// <summary>Valeur que l'on fait glisser.</summary>
     internal sealed class Reglette : Element
     {
-        private const int Bille = 20;
+        public const int Largeur = 220, Haut = 34, HautNom = 60; // 24 de verre dans 34 à cliquer, avec ou sans le nom au-dessus
+        private const int Verre = 24, Bord = 3, Rond = 18;
         private readonly string _texte, _unite;
         private readonly int _min, _max, _pas;
+        private readonly bool _nomme;
         private int _valeur;
+        private bool _saisie;
         public Action<int> Change;
 
-        public Reglette(string texte, int min, int max, int pas, string unite, string aide, Action<int> change)
+        /// <summary>Avec nomme, le nom s'écrit sur la ligne au-dessus de la barre.</summary>
+        public Reglette(string texte, int min, int max, int pas, string unite, string aide, Action<int> change, bool nomme = true)
         {
             _texte = Nom = texte;
             _min = min;
             _max = max;
             _pas = pas;
             _unite = unite;
+            _nomme = nomme;
             Aide = aide;
             Change = change;
             Role = AccessibleRole.Slider;
@@ -432,30 +440,41 @@ namespace Alize
             }
         }
 
+        private RectangleF Barre
+        {
+            get { return new RectangleF(Zone.X, Zone.Bottom - D(Haut) + D(5), Math.Min(Zone.Width, D(Largeur)), D(Verre)); }
+        }
+
         public override void Dessiner(Graphics g)
         {
-            var haut = new RectangleF(Zone.X, Zone.Y, Zone.Width, D(26));
-            Peindre.Texte(g, _texte, Police.De(15, 500), Encre(Theme.Texte), haut);
-            Peindre.Texte(g, _valeur + _unite, Police.De(15, 600), Encre(Theme.Texte), haut, StringAlignment.Far);
+            if (_nomme) Peindre.Texte(g, _texte, Police.De(15, 500), Encre(Theme.Texte), new RectangleF(Zone.X, Zone.Y, Zone.Width, D(22)));
 
-            float d = D(Bille), y = Zone.Y + D(40), x0 = Zone.X + d / 2, l = Zone.Width - d;
-            float t = (_valeur - _min) / (float)(_max - _min), x = x0 + l * t;
-            var barre = new RectangleF(Zone.X, y - D(4), Zone.Width, D(8));
-            if (!Actif)
+            RectangleF b = Barre;
+            float t = (_valeur - _min) / (float)(_max - _min), bord = D(Bord), rond = D(Rond);
+            var plein = new RectangleF(b.X + bord, b.Y + bord, rond + (b.Width - 2 * bord - rond) * t, b.Height - 2 * bord);
+            Font f = Police.De(13, 600);
+            float droite = b.Right - D(20), l = Peindre.Largeur(g, _valeur + _unite, f), prise = plein.Right - D(7);
+            if (Actif)
             {
-                Relief.Plat(g, barre, barre.Height / 2);
-                Peindre.Remplir(g, new RectangleF(x - d / 2, y - d / 2, d, d), d / 2, Color.FromArgb(90, 255, 255, 255));
-                return;
+                Relief.Bouton(g, b, b.Height / 2, Relief.Vitre, false, Survol, false);
+                Relief.Choisi(g, plein, plein.Height / 2, 0, false);
+                // Derrière le nombre, le repère le rendrait illisible : il s'efface.
+                if (prise < droite - l - D(4) || prise > droite + D(4))
+                    Peindre.Remplir(g, new RectangleF(prise - D(1.5f), b.Y + b.Height / 2 - D(5), D(3), D(10)), D(1.5f), Theme.Ivoire);
+            }
+            else
+            {
+                Relief.Plat(g, b, b.Height / 2);
+                Peindre.Remplir(g, plein, plein.Height / 2, Color.FromArgb(28, 255, 255, 255));
             }
 
-            Relief.Bouton(g, barre, barre.Height / 2, Color.FromArgb(40, 255, 255, 255), false, 0, false);
-            if (t > 0.01f) Relief.Bouton(g, new RectangleF(Zone.X, barre.Y, x - Zone.X, barre.Height), barre.Height / 2, Theme.Vif, true, 0, false);
-            Relief.Bouton(g, new RectangleF(x - d / 2, y - d / 2, d, d), d / 2, Theme.Ivoire, true, Survol, false);
+            Peindre.Texte(g, _valeur + _unite, f, Encre(Theme.Texte), new RectangleF(droite - D(80), b.Y, D(80), b.Height), StringAlignment.Far);
         }
 
         private void Placer(PointF p)
         {
-            float t = Courbes.Borner((p.X - Zone.X - D(Bille) / 2f) / Math.Max(1, Zone.Width - D(Bille)), 0, 1);
+            RectangleF b = Barre;
+            float bout = D(Bord) + D(Rond) / 2f, t = Courbes.Borner((p.X - b.X - bout) / Math.Max(1, b.Width - 2 * bout), 0, 1);
             Changer(_min + (int)Math.Round(t * (_max - _min) / _pas) * _pas);
         }
 
@@ -466,8 +485,15 @@ namespace Alize
             if (avant != _valeur && Change != null) Change(_valeur);
         }
 
-        public override void Presser(PointF p) { Placer(p); }
-        public override void Deplacer(PointF p, bool appuye) { if (appuye) Placer(p); }
+        public override void Presser(PointF p)
+        {
+            // Un clic sur le nom, au-dessus, ne doit pas changer la vitesse.
+            RectangleF b = Barre;
+            _saisie = p.Y >= b.Y - D(5) && p.X <= b.Right + D(5);
+            if (_saisie) Placer(p);
+        }
+
+        public override void Deplacer(PointF p, bool appuye) { if (appuye && _saisie) Placer(p); }
 
         public override bool Touche(Keys k)
         {
@@ -741,6 +767,7 @@ namespace Alize
             // Les noms d'abord, tant que la barre garde un tiers de la place.
             float place = Zone.Width - tours, noms = _vues.Count == 0 ? 0 : _vues.Max(v => Peindre.Largeur(g, v.Nom, Police.De(15, 500))) + D(16);
             float barre = Zone.X + (float)Math.Round(Courbes.Borner(noms, place * 0.40f, place * 0.64f)), fin = Zone.Right - tours - D(14);
+            if (_vues.All(v => !v.Pourcent.HasValue || Souci(v) != null)) barre = Zone.X + Math.Min(noms, place * 0.64f) - D(4); // aucune barre : l'état suit le nom, comme pour la batterie
             for (int i = 0; i < _vues.Count; i++)
             {
                 VueVentilo v = _vues[i];
@@ -800,6 +827,32 @@ namespace Alize
                 Peindre.Texte(g, r.Valeur ?? Francais.Degres(r.Temperature), Police.De(15, 600), couleur, new RectangleF(Zone.Right - D(56), y, D(56), h), StringAlignment.Far);
             }
         }
+    }
+
+    /// <summary>Rend une ligne d'une liste cliquable : elle s'éclaire au survol, et un chevron suit son nom.</summary>
+    internal sealed class LigneChoix : Element
+    {
+        private readonly string _texte;
+        public Action Clic;
+
+        public LigneChoix(string texte)
+        {
+            _texte = texte;
+            Role = AccessibleRole.ButtonDropDown;
+        }
+
+        public override bool Cliquable { get { return true; } }
+
+        public override void Dessiner(Graphics g)
+        {
+            RectangleF r = RectangleF.Inflate(Zone, D(10), -D(3));
+            if (Survol > 0.01f) Peindre.Remplir(g, r, r.Height / 2, Theme.Alpha(Color.White, 0.08f * Survol));
+            float x = Zone.X + Peindre.Largeur(g, _texte, Police.De(15, 500)) + D(14), y = Zone.Y + Zone.Height / 2;
+            using (var p = new Pen(Theme.Secondaire, Math.Max(1.5f, D(1.8f))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                g.DrawLines(p, new[] { new PointF(x - D(4), y - D(2)), new PointF(x, y + D(2)), new PointF(x + D(4), y - D(2)) });
+        }
+
+        public override void Activer() { Clic(); }
     }
 
     /// <summary>Courbe à cinq points : la température à l'horizontale, la vitesse à la verticale.</summary>

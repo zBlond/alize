@@ -325,6 +325,7 @@ namespace Alize.Essais
             for (int a = 0; a < elements.Count; a++)
                 for (int b = a + 1; b < elements.Count; b++)
                 {
+                    if (elements[a] is LigneChoix && elements[b] is ListeTemperatures && RectangleF.Inflate(elements[b].Zone, 1, 1).Contains(elements[a].Zone)) continue; // posée exprès sur sa ligne
                     RectangleF i = RectangleF.Intersect(Occupe(elements[a]), Occupe(elements[b]));
                     if (elements[a].Nom.Length == 0 && elements[a] is Libelle || elements[b].Nom.Length == 0 && elements[b] is Libelle) continue;
                     Dire(ou + " : se chevauchent, " + Nommer(elements[a]) + " et " + Nommer(elements[b]), i.Width <= 2 || i.Height <= 2, taille + " " + Occupe(elements[a]) + " " + Occupe(elements[b]));

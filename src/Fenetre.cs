@@ -109,7 +109,7 @@ namespace Alize
 
             _commandes = new[]
             {
-                new BoutonFenetre(Commande.Petite, PasserEnPetit) { Bulle = Langue.T("Petite fenêtre") + "\n" + Langue.T("Seulement les températures, au-dessus des autres fenêtres. Un clic dessus rouvre Alizé. En jeu, elle laisse passer les clics. Jamais sur Valorant.") },
+                new BoutonFenetre(Commande.Petite, PasserEnPetit) { Bulle = Langue.T("Petite fenêtre") },
                 new BoutonFenetre(Commande.Reduire, () => WindowState = FormWindowState.Minimized),
                 new BoutonFenetre(Commande.Agrandir, () => WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized) { Agrandie = () => WindowState == FormWindowState.Maximized },
                 new BoutonFenetre(Commande.Fermer, Close)
@@ -211,6 +211,11 @@ namespace Alize
                 Tester = DemanderTest,
                 InstallerPilote = ReparerPilote,
                 Diagnostic = CopierDiagnostic,
+                CapteurChoisi = id =>
+                {
+                    _reglages.CapteurCarteMere = id;
+                    Modifier();
+                },
                 NonEnregistre = () => _enregistreur.Echec
             };
             var ventilos = new PageVentilos(_reglages)
@@ -246,7 +251,6 @@ namespace Alize
                 Importer = Importer,
                 Revenir = DemanderRetour,
                 Diagnostic = CopierDiagnostic,
-                ChercherMaintenant = ChercherMaintenant,
                 TypeChange = ChangerType,
                 LangueChange = ChangerLangue,
                 ParJeu = ChoisirParJeu,
@@ -374,7 +378,7 @@ namespace Alize
                 if (!_dejaPrevenu && _horloge != null)
                 {
                     _dejaPrevenu = true;
-                    _horloge.ShowBalloonTip(5000, Langue.T("Alizé continue"), _reglages.Portable ? Langue.T("Il reste près de l'horloge et surveille les températures.") : Langue.T("Il reste près de l'horloge et s'occupe de tes ventilos."), ToolTipIcon.None);
+                    _horloge.ShowBalloonTip(5000, Langue.T("Alizé continue"), _reglages.Portable ? Langue.T("Il reste actif en arrière-plan et surveille les températures.") : Langue.T("Il reste actif en arrière-plan et s'occupe de tes ventilos."), ToolTipIcon.None);
                 }
 
                 return;
@@ -598,40 +602,22 @@ namespace Alize
         private void ChercherSiBesoin(bool ouverte)
         {
             if (_demo || !MiseAJour.Possible || !_reglages.ChercherMaj || _dernier.EnJeu || !MiseAJour.Due(DateTime.UtcNow, _derniereMaj, ouverte)) return;
-            Chercher(null);
+            Chercher();
         }
 
-        /// <summary>Demandé dans les réglages : on dit toujours ce qu'on a trouvé.</summary>
-        private void ChercherMaintenant()
+        private void Chercher()
         {
-            _pageReglages.Recherche(true);
-            Chercher((s, joint) =>
-            {
-                _pageReglages.Recherche(false);
-                if (s != null) Ouvrir<PageAccueil>(); // l'annonce et son bouton sont là
-                else _scene.Dire(joint ? Langue.T("Tu as déjà la dernière version.") : Langue.T("GitHub ne répond pas. Vérifie ta connexion et réessaie."));
-            });
-        }
-
-        private Action<Sortie, bool> _suiteMaj;
-
-        private void Chercher(Action<Sortie, bool> suite)
-        {
-            if (suite != null) _suiteMaj = suite; // une recherche est déjà en route : elle répondra aussi au bouton
             if (_chercheMaj) return;
             _chercheMaj = true;
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                bool joint = _demo;
-                Sortie s = _demo ? null : MiseAJour.Chercher(out joint);
+                bool joint;
+                Sortie s = MiseAJour.Chercher(out joint);
                 Sur(() =>
                 {
                     _chercheMaj = false;
                     if (joint) _derniereMaj = DateTime.UtcNow;
                     if (s != null) Annoncer(s);
-                    Action<Sortie, bool> dire = _suiteMaj;
-                    _suiteMaj = null;
-                    if (dire != null) dire(s, joint);
                 });
             });
         }

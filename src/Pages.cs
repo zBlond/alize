@@ -59,6 +59,9 @@ namespace Alize
         private readonly Libelle _titreVentilos, _aucun, _titreReste, _aucunReste;
         private readonly ListeVentilos _liste;
         private readonly ListeTemperatures _temperatures, _batterie;
+        private readonly LigneChoix _choixCapteur; // la ligne « Carte mère » : un clic pour prendre un autre capteur
+        private List<CapteurTemp> _capteurs = new List<CapteurTemp>();
+        private string _capteur;
         private string _cle = "";
         private bool _portable;
         private Action _actionNotice;
@@ -69,6 +72,7 @@ namespace Alize
         public Action MettreAJour;
         public EtatMaj Maj = new EtatMaj();
         public Action Verifier, Tester, InstallerPilote, Diagnostic;
+        public Action<string> CapteurChoisi;
         public Func<bool> NonEnregistre = () => false; // les réglages n'arrivent plus sur le disque
 
         public PageAccueil()
@@ -118,6 +122,7 @@ namespace Alize
             _aucun.Lignes = true;
 
             _titreReste = Ajouter(Libelle.Titre(Langue.T("Carte mère et disques")));
+            _choixCapteur = Ajouter(new LigneChoix(Langue.T("Carte mère")) { Nom = Langue.T("Capteur de la carte mère"), Visible = false, Clic = ChoisirCapteur });
             _temperatures = Ajouter(new ListeTemperatures());
             _aucunReste = Ajouter(Libelle.Second(Langue.T("Aucun capteur trouvé.")));
         }
@@ -182,12 +187,26 @@ namespace Alize
             _temperatures.Montrer(rangs);
             _temperatures.Visible = rangs.Count > 0;
             _aucunReste.Visible = rangs.Count == 0;
+            _capteurs = i.CapteursCarteMere.Take(12).ToList();
+            _capteur = i.CapteurCarteMere;
+            _choixCapteur.Visible = carte != null && carte.Valeur.HasValue && _capteurs.Count > 1;
 
             Notice(i);
             string cle = _liste.Nombre + "|" + batterie.Count + "|" + rangs.Count + "|" + _notice.Visible + _portable + _texteNotice.Texte + "|" + _action.Texte + "|" + _detail.Texte.Length + "|" + _etat.Texte + "|" + memoire + _aucun.Texte;
             if (cle == _cle) return;
             _cle = cle;
             if (Scene != null && Scene.PageOuverte == this) Scene.Reorganiser();
+        }
+
+        private static string Decrire(CapteurTemp t)
+        {
+            return (Langue.Anglais ? t.Nom.Replace("Temperature #", "Sensor ") : t.Nom.Replace("Temperature #", "Capteur ").Replace("System #", "Système ").Replace("System", "Système")) + Langue.T(" : ") + Francais.Degres(t.Valeur);
+        }
+
+        private void ChoisirCapteur()
+        {
+            List<CapteurTemp> c = _capteurs;
+            Scene.OuvrirChoix(_choixCapteur, c.Select(Decrire).ToArray(), c.FindIndex(t => t.Id == _capteur), i => CapteurChoisi(c[i].Id));
         }
 
         private void Proposer(string texte, Action clic)
@@ -406,6 +425,7 @@ namespace Alize
             _reste.Zone = new RectangleF(etroit ? x : x + lv + D(Ecart), y, lr, hr);
             _titreReste.Zone = LigneTitre(_reste.Zone);
             _temperatures.Zone = new RectangleF(_reste.Zone.X + D(Cote), Sous(_reste.Zone), lr - 2 * D(Cote), Math.Max(1, _temperatures.Nombre) * ligne);
+            _choixCapteur.Zone = new RectangleF(_temperatures.Zone.X, _temperatures.Zone.Y, _temperatures.Zone.Width, ligne);
             _aucunReste.Zone = new RectangleF(_reste.Zone.X + D(Cote), Sous(_reste.Zone), lr - 2 * D(Cote), ligne);
             return y + hr;
         }
@@ -443,7 +463,7 @@ namespace Alize
         private readonly Carte _mes, _courbe, _auto;
         private readonly List<Ligne> _lignes = new List<Ligne>();
         private readonly Libelle _titreMes, _aucun, _enteteNom, _enteteSource, _enteteGere;
-        private readonly Bouton _verifier, _verifierVif, _infosMes, _infosCarte, _infosPerso, _infosAuto;
+        private readonly Bouton _verifier, _verifierVif, _infosMes, _infosPerso, _infosAuto;
         private readonly Libelle _titreCourbe;
         private readonly Segments _cible;
         private readonly Bouton _cibleListe; // remplace les segments quand il y a trop de ventilos
@@ -452,7 +472,6 @@ namespace Alize
         private readonly Segments _facon;    // simple : une vitesse ; avancé : une courbe
         private readonly Reglette _fixe;
         private readonly Libelle _note;
-        private readonly ListeVentilos _vitesses; // ce que donne le réglage simple, en tours par minute
         private int _derniereFixe = 50;      // retrouvée quand on repasse de avancé à simple
         private readonly EditeurCourbe _editeur;
         private readonly Bouton _utiliser, _depart;
@@ -485,7 +504,6 @@ namespace Alize
             _enteteNom = Ajouter(Libelle.Second(Langue.T("Nom"), 13));
             _enteteSource = Ajouter(Libelle.Second(Langue.T("Suit la température"), 13));
             _enteteGere = Ajouter(Libelle.Second(Langue.T("Réglé par Alizé"), 13));
-            _enteteGere.Horizontal = StringAlignment.Far;
             _enteteNom.Aide = Langue.T("Clique sur un nom pour le changer.");
             _enteteSource.Aide = Langue.T("« Le plus chaud » suit celui des deux, processeur ou carte graphique, qui chauffe le plus.");
             _enteteGere.Aide = Langue.T("Coupé : le BIOS s'en occupe.");
@@ -508,7 +526,6 @@ namespace Alize
             _noteCarte = Ajouter(Libelle.Second("", 13));
             _noteCarte.Lignes = true;
             _noteCarte.Couleur = () => _carteRefuse && _r.GraphiqueEnMarche ? Theme.Alerte : Theme.Secondaire;
-            _infosCarte = AjouterInfos(_titreCarte.Texte, _enMarche, _vitesseCarte);
 
             _titreCourbe = Ajouter(Libelle.Titre(Langue.T("Mode Perso")));
             _cible = Ajouter(new Segments(Langue.T("Tous")));
@@ -524,7 +541,6 @@ namespace Alize
             _fixe = Ajouter(new Reglette(Langue.T("Vitesse"), (int)Courbes.Plancher, 100, 5, Langue.T(" %"), Langue.T("Sous 30 %, un ventilo peut caler : Alizé ne descend pas plus bas."), Fixer));
             _note = Ajouter(Libelle.Second(Langue.F("Toujours la même vitesse. Au-dessus de {0}°, Alizé accélère pour protéger le PC.", (int)Courbes.FinFixe), 13));
             _note.Lignes = true;
-            _vitesses = Ajouter(new ListeVentilos());
             _utiliser = Ajouter(new Bouton(Langue.T("Utiliser ma courbe"), Genre.Vif, 38, () => UtiliserPerso()));
             _depart = Ajouter(new Bouton(Langue.T("Remettre la courbe de départ"), Genre.Verre, 34, () => CourbeModifiee(Courbes.Assainir(null))));
 
@@ -579,7 +595,7 @@ namespace Alize
         private void MontrerCarte()
         {
             _carte.Visible = _carteReglable;
-            foreach (Element e in new Element[] { _titreCarte, _toursCarte, _enMarche, _vitesseCarte, _noteCarte, _infosCarte }) e.Visible = _carteReglable;
+            foreach (Element e in new Element[] { _titreCarte, _toursCarte, _enMarche, _vitesseCarte, _noteCarte }) e.Visible = _carteReglable;
             _vitesseCarte.Actif = _r.GraphiqueEnMarche;
             _noteCarte.Texte = !_r.GraphiqueEnMarche ? Langue.T("Au repos, ta carte arrête ses ventilos exprès, pour le silence.")
                 : _carteRefuse ? Langue.T("Ils n'obéissent pas, la carte a repris la main. Change la vitesse pour réessayer.")
@@ -710,15 +726,14 @@ namespace Alize
             if (fixe > 0) _derniereFixe = fixe;
             _facon.Choisi = fixe > 0 ? 0 : 1;
             _facon.Actif = _fixe.Actif = _depart.Actif = libre;
-            _fixe.Visible = _note.Visible = _vitesses.Visible = fixe > 0;
+            _fixe.Visible = _note.Visible = fixe > 0;
             _depart.Visible = _editeur.Visible = fixe <= 0;
             if (fixe > 0) _fixe.Nombre = fixe;
             _editeur.Actif = libre;
             _editeur.Points = aPart ? v.Courbe : _r.CourbePerso;
-            _utiliser.Actif = _mode != Mode.Perso && _r.Ventilos.Any(x => x.Repond);
-            _utiliser.Texte = fixe > 0
-                ? _mode == Mode.Perso ? Langue.T("Vitesse utilisée") : Langue.T("Utiliser cette vitesse")
-                : _mode == Mode.Perso ? Langue.T("Courbe utilisée") : Langue.T("Utiliser ma courbe");
+            _utiliser.Visible = _mode != Mode.Perso; // déjà en route : rien à proposer
+            _utiliser.Actif = _r.Ventilos.Any(x => x.Repond);
+            _utiliser.Texte = fixe > 0 ? Langue.T("Utiliser cette vitesse") : Langue.T("Utiliser ma courbe");
         }
 
         private void Fixer(int pourcent)
@@ -761,7 +776,7 @@ namespace Alize
         public override void Montrer(Instantane i)
         {
             VueVentilo carte = i.Ventilos.FirstOrDefault(k => k.Graphique);
-            _toursCarte.Texte = carte == null ? "" : carte.Tours > 0 ? Francais.Tours(carte.Tours) : Langue.T("Au repos");
+            _toursCarte.Texte = carte == null ? "" : carte.Tours > 0 ? Francais.Tours(carte.Tours) : ""; // arrêtée, la phrase le dit déjà
             if (_carteReglable != i.GraphiqueReglable || _carteRefuse != i.GraphiqueRefuse)
             {
                 _carteReglable = i.GraphiqueReglable;
@@ -770,9 +785,7 @@ namespace Alize
                 if (Scene != null && Scene.PageOuverte == this) Scene.Reorganiser();
             }
 
-            int avant = _vitesses.Nombre;
-            _vitesses.Montrer(i.Ventilos.Where(k => k.Etat != EtatVentilo.Carte && _r.Ventilos.Any(m => m.Id == k.Id && m.Repond)).ToList());
-            if (_mode != i.Mode || avant != _vitesses.Nombre)
+            if (_mode != i.Mode)
             {
                 _mode = i.Mode;
                 MontrerFacon();
@@ -807,12 +820,13 @@ namespace Alize
             }
             else
             {
-                float lg = D(40), lr = _lignes.Where(k => k.Reperer != null).Select(k => k.Reperer.Largeur).DefaultIfEmpty(0).Max(), ls = D(etroit ? 160 : 230);
+                float lg = Math.Max(D(40), _enteteGere.Largeur), lr = _lignes.Where(k => k.Reperer != null).Select(k => k.Reperer.Largeur).DefaultIfEmpty(0).Max(), ls = D(etroit ? 160 : 230);
                 float espace = D(etroit ? 10 : 12), ln = Math.Max(D(120), Math.Min(D(380), l - 2 * D(Cote) - lg - lr - ls - 4 * espace));
                 float xs = gx + ln + espace, xr = xs + ls + espace;
                 _enteteNom.Zone = new RectangleF(gx + D(2), y + yl, ln, D(20));
                 _enteteSource.Zone = new RectangleF(xs + D(2), y + yl, ls, D(20));
-                _enteteGere.Zone = new RectangleF(droite - D(180), y + yl, D(180), D(20));
+                float xg = xr + lr + espace; // juste après « Repérer » : l'œil ne perd pas la ligne
+                _enteteGere.Zone = new RectangleF(xg, y + yl, lg, D(20));
                 yl += D(26);
                 foreach (Ligne k in _lignes)
                 {
@@ -822,7 +836,7 @@ namespace Alize
                     {
                         k.Source.Zone = new RectangleF(xs, y + yl, ls, D(34));
                         k.Reperer.Zone = new RectangleF(xr, y + yl, lr, D(34));
-                        k.Gere.Zone = new RectangleF(droite - lg, y + yl, lg, D(34));
+                        k.Gere.Zone = new RectangleF(xg, y + yl, D(40), D(34));
                     }
 
                     yl += D(44);
@@ -838,19 +852,19 @@ namespace Alize
             if (_carteReglable)
             {
                 _titreCarte.Zone = new RectangleF(gx, y + D(HautCarte), D(200), D(Titre));
-                _toursCarte.Zone = new RectangleF(_infosCarte.ADroite(droite + D(4), y + D(HautCarte)) - D(12 + 160), y + D(HautCarte), D(160), D(Titre));
+                _toursCarte.Zone = new RectangleF(droite - D(160), y + D(HautCarte), D(160), D(Titre));
                 float yg = y + D(HautCarte + Titre + 4), lm = etroit ? l - 2 * D(Cote) : (l - 2 * D(Cote) - D(40)) / 2;
                 _enMarche.Zone = new RectangleF(gx, yg, lm, D(Interrupteur.Ligne));
                 _noteCarte.Zone = new RectangleF(gx + D(54), yg + D(39), lm - D(54), D(38));
-                _vitesseCarte.Zone = new RectangleF(etroit ? gx : gx + lm + D(40), etroit ? yg + D(84) : yg + D(4), lm, D(54));
-                float hg = yg - y + D(etroit ? 84 + 54 : 77) + D(12);
+                _vitesseCarte.Zone = new RectangleF(etroit ? gx : gx + lm + D(40), etroit ? yg + D(84) : yg + D(9), lm, D(Reglette.HautNom));
+                float hg = yg - y + D(etroit ? 84 + 60 : 77) + D(12);
                 _carte.Zone = new RectangleF(x, y, l, hg);
                 y += hg + D(Ecart);
             }
 
             // Courbe et réglages automatiques
             float lc = etroit ? l : (float)Math.Round((l - D(Ecart)) * 0.64f), la = etroit ? l : l - lc - D(Ecart);
-            float hc = D(HautCarte + Titre + 10) + D(256) + D(14) + D(40) + D(16);
+            float hc;
             float bout = _infosPerso.ADroite(x + lc - D(Cote - 4), y + D(HautCarte)) - D(8), reste = bout - x - D(Cote) - D(130);
             _titreCourbe.Zone = LigneTitre(new RectangleF(x, y, lc, 1));
             bool plusieurs = _cible.Noms.Length > 1, segments = _cible.LargeurIdeale() <= reste;
@@ -867,12 +881,11 @@ namespace Alize
 
             // Avancé : le graphique. Simple : une barre, et la vitesse réelle de chaque ventilo dessous.
             _editeur.Zone = new RectangleF(x + D(Cote) - D(4), yf + D(46), li + D(4), D(256));
-            _fixe.Zone = new RectangleF(x + D(Cote), yf + D(52), li, D(54));
-            _note.Zone = new RectangleF(x + D(Cote), yf + D(112), li, _note.HauteurPour(li) + D(2));
-            _vitesses.Zone = new RectangleF(x + D(Cote), _note.Zone.Bottom + D(12), li, _vitesses.Nombre * D(ListeVentilos.Ligne));
-            float yb = (_fixe.Visible ? _vitesses.Zone.Bottom : _editeur.Zone.Bottom) + D(14);
-            hc = yb - y + D(38) + D(16);
-            float suite = _utiliser.AGauche(x + D(Cote), yb);
+            _fixe.Zone = new RectangleF(x + D(Cote), yf + D(50), li, D(Reglette.HautNom));
+            _note.Zone = new RectangleF(x + D(Cote), yf + D(116), li, _note.HauteurPour(li) + D(2));
+            float yb = (_fixe.Visible ? _note.Zone.Bottom : _editeur.Zone.Bottom) + D(14);
+            hc = yb - y + D(_utiliser.Visible ? 38 : _depart.Visible ? 36 : -14) + D(16);
+            float suite = _utiliser.Visible ? _utiliser.AGauche(x + D(Cote), yb) : x + D(Cote) - D(10);
             if (!_depart.Visible || suite + D(10) + _depart.Largeur <= x + lc - D(Cote)) _depart.AGauche(suite + D(10), yb + D(2));
             else
             {
@@ -909,8 +922,8 @@ namespace Alize
             _texteA.Zone = new RectangleF(xh, yi, _texteA.Largeur, D(34));
             _fin.Zone = new RectangleF(_texteA.Zone.Right + D(_texteA.Zone.X < _debut.Zone.X ? 7 : 8), yi, lh, D(34));
             yi += D(34 + 18);
-            _mini.Zone = new RectangleF(ix, yi, il, D(54));
-            yi += D(54 + 16);
+            _mini.Zone = new RectangleF(ix, yi, il, D(Reglette.HautNom));
+            yi += D(Reglette.HautNom + 12);
 
             float ha = etroit ? yi - ya : Math.Max(hc, yi - ya);
             if (!etroit) hc = ha;
@@ -1058,9 +1071,16 @@ namespace Alize
 
         public override float Disposer(float largeur)
         {
+            // Le graphique prend la place qui reste, pour que la page aille jusqu'en bas.
+            float bas = Disposer(largeur, D(300)), libre = Scene == null ? 0 : Scene.Height - Scene.HautPage - D(Marge) - bas;
+            return libre >= 1 ? Disposer(largeur, D(300) + (float)Math.Floor(libre)) : bas;
+        }
+
+        private float Disposer(float largeur, float hg)
+        {
             float x = D(Marge), l = largeur - 2 * x, y = 0;
             bool etroit = l < D(720);
-            float hg = D(300), ld = _duree.LargeurIdeale();
+            float ld = _duree.LargeurIdeale();
             float h = D(HautCarte + Titre + 14) + hg + D(12) + D(28) + D(16);
             _titre.Zone = LigneTitre(new RectangleF(x, y, l, 1));
             _duree.Zone = new RectangleF(x + l - D(Cote - 4) - ld, y + D(HautCarte - 1), ld, D(34));
@@ -1125,20 +1145,19 @@ namespace Alize
     {
         private readonly Reglages _r;
         private readonly bool _demo;
-        private readonly Carte _apparence, _quotidien, _enJeu, _sauvegarde, _aide;
-        private readonly Libelle _t1, _t2, _t3, _t4, _t5, _texteCapteur, _enregistre, _raccourci, _texteType, _texteLangue, _texteTheme, _texteFond, _texteTaille;
+        private readonly Carte _apparence, _quotidien, _enJeu, _sauvegarde;
+        private readonly Libelle _t1, _t2, _t3, _t4, _enregistre, _raccourci, _texteType, _texteLangue, _texteTheme, _texteFond, _texteTaille;
         private readonly Segments _theme, _type, _langue, _fond, _taille;
         private readonly ChoixCouleur _couleur;
         private readonly Interrupteur _demarrage, _horloge, _alerte, _affichage, _sons, _maj;
         private readonly Reglette _seuil;
         private readonly ChoixCoin _coin;
-        private readonly Bouton _exporter, _importer, _revenir, _diagnostic, _licences, _chercher, _capteur, _parJeu;
-        private readonly Bouton _infosApparence, _infosQuotidien, _infosJeu, _infosSauvegarde, _infosAide;
-        private Instantane _dernier;
+        private readonly Bouton _exporter, _importer, _revenir, _diagnostic, _parJeu;
+        private readonly Bouton _infosApparence, _infosQuotidien, _infosSauvegarde;
 
         public Action<bool> TypeChange;
         public Action<string> LangueChange;
-        public Action Modifie, ThemeChange, Exporter, Importer, Revenir, Diagnostic, AffichageChange, ParJeu, ChercherMaintenant;
+        public Action Modifie, ThemeChange, Exporter, Importer, Revenir, Diagnostic, AffichageChange, ParJeu;
         public Func<bool> NonEnregistre = () => false; // les réglages n'arrivent plus sur le disque
 
         public bool EstPris { get; private set; }
@@ -1151,7 +1170,7 @@ namespace Alize
                 EstPris = value;
                 _raccourci.Texte = value
                     ? Langue.T("Le raccourci Ctrl + Maj + F9 est déjà pris par un autre logiciel.")
-                    : Langue.T("Ctrl + Maj + F9 pour les montrer ou les cacher. À éviter avec un anti-triche strict.");
+                    : Langue.T("Le jeu doit être en plein écran fenêtré. Ctrl + Maj + F9 pour les montrer ou les cacher. À éviter avec un anti-triche strict.");
             }
         }
 
@@ -1163,7 +1182,6 @@ namespace Alize
             _quotidien = AjouterCarte();
             _enJeu = AjouterCarte();
             _sauvegarde = AjouterCarte();
-            _aide = AjouterCarte();
 
             _t1 = Ajouter(Libelle.Titre(Langue.T("Apparence")));
             _texteTheme = Ajouter(new Libelle(Langue.T("Thème"), 15, 500));
@@ -1220,20 +1238,21 @@ namespace Alize
             {
                 if (!_demo) DemarrageAuto.Regler(v, MontrerDemarrage);
             }));
-            _horloge = Ajouter(new Interrupteur(Langue.T("Rester près de l'horloge"), _r.Portable ? Langue.T("Quand tu fermes la fenêtre, Alizé continue de surveiller les températures.") : Langue.T("Quand tu fermes la fenêtre, Alizé continue de régler les ventilos."), v => { _r.ResterPresHorloge = v; Modifie(); }));
+            _horloge = Ajouter(new Interrupteur(Langue.T("Rester actif en arrière-plan"), _r.Portable ? Langue.T("Quand tu fermes la fenêtre, Alizé continue de surveiller les températures.") : Langue.T("Quand tu fermes la fenêtre, Alizé continue de régler les ventilos."), v => { _r.ResterPresHorloge = v; Modifie(); }));
             _sons = Ajouter(new Interrupteur(Langue.T("Sons"), Langue.T("Un petit son quand tu cliques. L'alerte de température passe toujours."), v =>
             {
                 _r.Sons = Sons.Actifs = v;
                 Modifie();
             }));
-            _alerte = Ajouter(new Interrupteur(Langue.T("Me prévenir si ça chauffe"), Langue.T("Un message de Windows s'affiche."), v =>
+            _alerte = Ajouter(new Interrupteur(Langue.T("Me prévenir à partir de"), Langue.T("Un message de Windows s'affiche si le processeur ou la carte graphique reste plus chaud que ça."), v =>
             {
                 _r.Alerte = v;
                 _seuil.Actif = v;
                 Modifie();
             }));
-            _seuil = Ajouter(new Reglette(Langue.T("À partir de"), 60, 100, 1, "°", null, v => { _r.SeuilAlerte = v; Modifie(); }));
-            _infosQuotidien = AjouterInfos(_t2.Texte, _type, _demarrage, _horloge, _sons, _alerte);
+            _seuil = Ajouter(new Reglette(Langue.T("À partir de"), 60, 100, 1, "°", null, v => { _r.SeuilAlerte = v; Modifie(); }, false));
+            _maj = Ajouter(new Interrupteur(Langue.T("Chercher les nouvelles versions"), Langue.T("À son ouverture, puis une fois par jour, Alizé demande à GitHub s'il existe une version plus récente. Rien ne s'installe sans ton clic."), v => { _r.ChercherMaj = v; Modifie(); }) { Visible = MiseAJour.Possible || demo });
+            _infosQuotidien = AjouterInfos(_t2.Texte, _type, _demarrage, _horloge, _sons, _maj, _alerte);
 
             _t3 = Ajouter(Libelle.Titre(Langue.T("Pendant le jeu")));
             _affichage = Ajouter(new Interrupteur(Langue.T("Voir les températures"), Langue.T("Une petite vitre reste au-dessus du jeu, s'il est en plein écran fenêtré."), v =>
@@ -1249,29 +1268,22 @@ namespace Alize
             _raccourci.Lignes = true;
             RaccourciPris = false;
             _parJeu = Ajouter(new Bouton(Langue.T("Un mode par jeu"), Genre.Verre, 34, () => ParJeu()) { Visible = r.Portable, Aide = Langue.T("Normal ou Frais pour un jeu précis : ce choix passe avant celui de l'accueil.") });
-            _infosJeu = AjouterInfos(_t3.Texte, _affichage, _parJeu);
 
             _t4 = Ajouter(Libelle.Titre(Langue.T("Sauvegarde")));
-            _exporter = Ajouter(new Bouton(Langue.T("Enregistrer mes réglages"), Genre.Verre, 34, () => Exporter()) { Aide = Langue.T("Un petit fichier à garder, ou à donner pour un autre PC.") });
-            _importer = Ajouter(new Bouton(Langue.T("Charger des réglages"), Genre.Verre, 34, () => Importer()) { Aide = Langue.T("Remplace tes réglages par ceux d'un fichier. Les ventilos sont repris seulement s'il vient de ce PC.") });
+            _exporter = Ajouter(new Bouton(Langue.T("Exporter"), Genre.Verre, 34, () => Exporter()) { Aide = Langue.T("Copie tes réglages dans un petit fichier, à garder ou à donner pour un autre PC.") });
+            _importer = Ajouter(new Bouton(Langue.T("Importer"), Genre.Verre, 34, () => Importer()) { Aide = Langue.T("Remplace tes réglages par ceux d'un fichier. Les ventilos sont repris seulement s'il vient de ce PC.") });
             _revenir = Ajouter(new Bouton(Langue.T("Revenir à la version d'avant"), Genre.Verre, 34, () => Revenir()) { Aide = Langue.T("Remet la version d'Alizé installée avant celle-ci. Tes réglages sont gardés.") });
-            _enregistre = Ajouter(Libelle.Second(""));
+            _enregistre = Ajouter(Libelle.Second(Langue.T("Tes réglages ne s'enregistrent pas. Vérifie qu'il reste de la place sur le disque.")));
             _enregistre.Lignes = true;
-            _enregistre.Couleur = () => NonEnregistre() ? Theme.Alerte : Theme.Secondaire;
-            _infosSauvegarde = AjouterInfos(_t4.Texte, _exporter, _importer, _revenir);
-
-            _t5 = Ajouter(Libelle.Titre(Langue.T("Aide")));
+            _enregistre.Visible = false;
+            _enregistre.Couleur = () => Theme.Alerte;
             _diagnostic = Ajouter(new Bouton(Langue.T("Copier le diagnostic"), Genre.Verre, 34, () => Diagnostic()) { Aide = Langue.T("Un résumé des capteurs et du journal, à coller dans un message si quelque chose ne va pas.") });
-            _licences = Ajouter(new Bouton(Langue.T("Lire les licences"), Genre.Verre, 34, () => Systeme.Ouvrir(Path.Combine(Installation.Dossier, "LICENCES.txt")))
-            {
-                Aide = Langue.T("Alizé utilise LibreHardwareMonitor, le pilote PawnIO et la police Onest. Il n'envoie aucune donnée sur Internet.")
-            });
-            _maj = Ajouter(new Interrupteur(Langue.T("Chercher les nouvelles versions"), Langue.T("À son ouverture, puis une fois par jour, Alizé demande à GitHub s'il existe une version plus récente. Rien ne s'installe sans ton clic."), v => { _r.ChercherMaj = v; Modifie(); }) { Visible = MiseAJour.Possible || demo });
-            _chercher = Ajouter(new Bouton(Langue.T("Chercher maintenant"), Genre.Verre, 34, () => ChercherMaintenant()) { Visible = _maj.Visible });
-            _texteCapteur = Ajouter(new Libelle(Langue.T("Capteur de la carte mère"), 15, 500));
-            _capteur = Ajouter(new Bouton(Langue.T("Aucun"), Genre.Verre, 34, ChoisirCapteur) { Fleche = true, Aide = Langue.T("Choisis lequel afficher si la température te paraît bizarre.") });
-            _capteur.Sujet = _texteCapteur.Texte;
-            _infosAide = AjouterInfos(_t5.Texte, _diagnostic, _licences, _capteur, _maj);
+            // Les licences doivent rester lisibles depuis l'appli : leur bouton est en bas de cette fenêtre.
+            _infosSauvegarde = Ajouter(new Bouton(Langue.T("Infos"), Genre.Verre, Titre, () => Scene.Ouvrir(new DialogueInfos(_t4.Texte,
+                new Element[] { _exporter, _importer, _revenir, _diagnostic }.Select(e => new[] { e.Nom, e.Aide }).Concat(new[] { new[]
+                {
+                    Langue.T("Logiciels utilisés"), Langue.T("Alizé utilise LibreHardwareMonitor, le pilote PawnIO et la police Onest. Il n'envoie aucune donnée sur Internet.")
+                } }), Langue.T("Lire les licences"), () => Systeme.Ouvrir(Path.Combine(Installation.Dossier, "LICENCES.txt"))))) { Nom = Langue.F("Infos : {0}", _t4.Texte) });
         }
 
         public override void Ouvrir()
@@ -1298,14 +1310,7 @@ namespace Alize
             string avant = _demo ? "0.1" : Installation.VersionPrecedente();
             _revenir.Actif = avant != null;
             _revenir.Texte = avant == null ? Langue.T("Pas d'ancienne version") : Langue.F("Revenir à la version {0}", avant);
-            if (_dernier != null) Montrer(_dernier);
-        }
-
-        public void Recherche(bool enCours)
-        {
-            _chercher.Texte = enCours ? Langue.T("Recherche…") : Langue.T("Chercher maintenant");
-            _chercher.Actif = !enCours;
-            if (Scene != null && Scene.PageOuverte == this) Scene.Reorganiser();
+            Alerter();
         }
 
         /// <summary>La réponse de Windows arrive d'un autre fil : on la montre depuis celui de l'interface.</summary>
@@ -1352,47 +1357,28 @@ namespace Alize
                 + (_fond.Actif && _r.FondFloute && !Vitre.PeutFlouter ? " " + Langue.T("En ce moment, Windows a coupé ses effets de transparence : le fond reste net.") : "");
         }
 
-        private static string Decrire(CapteurTemp t)
-        {
-            return (Langue.Anglais ? t.Nom.Replace("Temperature #", "Sensor ") : t.Nom.Replace("Temperature #", "Capteur ").Replace("System #", "Système ").Replace("System", "Système")) + Langue.T(" : ") + Francais.Degres(t.Valeur);
-        }
-
-        private void ChoisirCapteur()
-        {
-            if (_dernier == null || _dernier.CapteursCarteMere.Count == 0) return;
-            List<CapteurTemp> c = _dernier.CapteursCarteMere.Take(12).ToList();
-            Scene.OuvrirChoix(_capteur, c.Select(Decrire).ToArray(), c.FindIndex(t => t.Id == _dernier.CapteurCarteMere), i =>
-            {
-                _r.CapteurCarteMere = c[i].Id;
-                _capteur.Texte = Decrire(c[i]);
-                Modifie();
-            });
-        }
-
         public override void Montrer(Instantane i)
         {
-            _dernier = i;
-            CapteurTemp c = i.CapteursCarteMere.FirstOrDefault(t => t.Id == i.CapteurCarteMere);
-            _capteur.Actif = c != null;
-            _capteur.Texte = c == null ? Langue.T("Aucun") : Decrire(c);
-            string garde = NonEnregistre() ? Langue.T("Tes réglages ne s'enregistrent pas. Vérifie qu'il reste de la place sur le disque.") : Langue.T("Chaque changement est enregistré tout de suite.");
-            if (garde == _enregistre.Texte) return;
-            _enregistre.Texte = garde;
-            if (Scene != null && Scene.PageOuverte == this) Scene.Reorganiser();
+            if (Alerter() && Scene != null && Scene.PageOuverte == this) Scene.Reorganiser();
+        }
+
+        /// <summary>Le message rouge n'est là que si l'enregistrement échoue. Vrai s'il apparaît ou disparaît.</summary>
+        private bool Alerter()
+        {
+            bool avant = _enregistre.Visible;
+            _enregistre.Visible = NonEnregistre();
+            return avant != _enregistre.Visible;
         }
 
         public override float Disposer(float largeur)
         {
             float x = D(Marge), l = largeur - 2 * x;
-            bool etroit = l < D(720);
+            bool etroit = l < D(880); // l'alerte tient sur une ligne : interrupteur, texte et barre
             float col = etroit ? l : (l - D(Ecart)) / 2, xd = etroit ? x : x + col + D(Ecart), y = 0;
 
-            // Deux cartes côte à côte ont la même hauteur, puis l'aide sur toute la largeur.
+            // Deux cartes côte à côte ont la même hauteur.
             y = Ranger(x, xd, y, col, _quotidien, _apparence, Quotidien, Apparence);
-            y = Ranger(x, xd, y, col, _enJeu, _sauvegarde, EnJeu, Garde);
-            _aide.Zone = new RectangleF(x, y, l, 0);
-            _aide.Zone = new RectangleF(x, y, l, Aider(_aide.Zone, etroit));
-            return _aide.Zone.Bottom;
+            return Ranger(x, xd, y, col, _enJeu, _sauvegarde, EnJeu, Garde) - D(Ecart);
         }
 
         /// <summary>Place deux cartes, l'une à côté de l'autre ou l'une sous l'autre. Renvoie le haut de la suite.</summary>
@@ -1423,14 +1409,16 @@ namespace Alize
             _t2.Zone = LigneTitre(c);
             _infosQuotidien.ADroite(DroiteTitre(c), c.Y + D(HautCarte));
             float y = Sous(gx, c.Y + D(HautCarte + Titre + 4), i, _texteType, _type) + D(8);
-            foreach (Interrupteur k in new[] { _demarrage, _horloge, _sons, _alerte })
+            foreach (Interrupteur k in new[] { _demarrage, _horloge, _sons, _maj, _alerte })
             {
-                k.Zone = new RectangleF(gx, y, i, D(Interrupteur.Ligne));
+                if (!k.Visible) continue;
+                k.Zone = new RectangleF(gx, y, k == _alerte ? Math.Min(i, k.LargeurTexte) : i, D(Interrupteur.Ligne));
                 y += D(Interrupteur.Pas);
             }
 
-            _seuil.Zone = new RectangleF(gx + D(54), y - D(4), i - D(54), D(54));
-            return _seuil.Zone.Bottom + D(Cote) - c.Y;
+            float xb = _alerte.Zone.Right + D(12);
+            _seuil.Zone = new RectangleF(xb, _alerte.Zone.Y + D(3), Math.Min(gx + i - xb, D(Reglette.Largeur)), D(Reglette.Haut));
+            return _alerte.Zone.Bottom + D(Cote - 4) - c.Y;
         }
 
         private float Apparence(RectangleF c)
@@ -1453,7 +1441,6 @@ namespace Alize
         {
             float gx = c.X + D(Cote), i = c.Width - 2 * D(Cote);
             _t3.Zone = LigneTitre(c);
-            _infosJeu.ADroite(DroiteTitre(c), c.Y + D(HautCarte));
             float y = c.Y + D(HautCarte + Titre + 4);
             _affichage.Zone = new RectangleF(gx, y, i, D(Interrupteur.Ligne));
             y += D(Interrupteur.Pas + 4);
@@ -1476,28 +1463,14 @@ namespace Alize
             float gx = c.X + D(Cote), i = c.Width - 2 * D(Cote);
             _t4.Zone = LigneTitre(c);
             _infosSauvegarde.ADroite(DroiteTitre(c), c.Y + D(HautCarte));
-            float y = c.Y + D(HautCarte + Titre + 4), h = _enregistre.HauteurPour(i) + D(2);
-            _enregistre.Zone = new RectangleF(gx, y, i, h);
-            return Ranger(gx, y + h + D(12), i, 34, _exporter, _importer, _revenir) + D(Cote) - c.Y;
-        }
+            float y = c.Y + D(HautCarte + Titre + 6);
+            if (_enregistre.Visible)
+            {
+                _enregistre.Zone = new RectangleF(gx, y, i, _enregistre.HauteurPour(i) + D(2));
+                y = _enregistre.Zone.Bottom + D(12);
+            }
 
-        private float Aider(RectangleF c, bool etroit)
-        {
-            float gx = c.X + D(Cote), i = c.Width - 2 * D(Cote);
-            _t5.Zone = LigneTitre(c);
-            _infosAide.ADroite(DroiteTitre(c), c.Y + D(HautCarte));
-            float y = c.Y + D(HautCarte + Titre + 6), demi = etroit ? i : (c.Width - D(Ecart)) / 2 - 2 * D(Cote);
-            float bas = Ranger(gx, y, demi, 34, _diagnostic, _licences) + D(14);
-            _texteCapteur.Zone = new RectangleF(gx, bas, demi, D(22));
-            _capteur.Zone = new RectangleF(gx, bas + D(26), Math.Min(demi, D(230)), D(34));
-            bas = _capteur.Zone.Bottom;
-            if (!_maj.Visible) return bas + D(Cote) - c.Y;
-
-            // À droite, dans le prolongement des cartes du dessus
-            float xm = etroit ? gx : c.X + (c.Width + D(Ecart)) / 2 + D(Cote), ym = etroit ? bas + D(10) : y - D(2);
-            _maj.Zone = new RectangleF(xm, ym, demi, D(Interrupteur.Ligne));
-            _chercher.AGauche(xm + D(54), ym + D(Interrupteur.Pas + 2));
-            return Math.Max(bas, _chercher.Zone.Bottom) + D(Cote) - c.Y;
+            return Ranger(gx, y, i, 34, _exporter, _importer, _revenir, _diagnostic) + D(Cote) - c.Y;
         }
 
         /// <summary>Pose le nom d'un réglage, puis son choix juste en dessous. Renvoie le bas.</summary>

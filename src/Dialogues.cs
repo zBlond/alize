@@ -34,6 +34,7 @@ namespace Alize
             Titre.Texte = titre;
             Texte.Texte = texte;
             Oui.Visible = oui != null;
+            Oui.Genre = oui == Langue.T("Fermer") ? Genre.Verre : Genre.Vif; // fermer n'est pas une action à mettre en avant
             if (oui != null) Oui.Texte = oui;
             Non.Visible = non != null;
             if (non != null) Non.Texte = non;
@@ -64,9 +65,9 @@ namespace Alize
     {
         private readonly Libelle _titre;
         private readonly List<Libelle> _noms = new List<Libelle>(), _textes = new List<Libelle>();
-        private readonly Bouton _fermer;
+        private readonly Bouton _fermer, _autre;
 
-        public DialogueInfos(string titre, IEnumerable<string[]> lignes)
+        public DialogueInfos(string titre, IEnumerable<string[]> lignes, string autre = null, Action clic = null)
         {
             LargeurVoulue = 560;
             _titre = Ajouter(new Libelle(titre, 20, 700));
@@ -77,6 +78,7 @@ namespace Alize
                 _textes[_textes.Count - 1].Lignes = true;
             }
 
+            if (autre != null) _autre = Ajouter(new Bouton(autre, Genre.Verre, 36, clic));
             _fermer = Ajouter(new Bouton(Langue.T("Fermer"), Genre.Verre, 36, Annuler));
         }
 
@@ -87,23 +89,38 @@ namespace Alize
 
         public override float Disposer(float largeur)
         {
-            float m = D(24), l = largeur - 2 * m, y = m;
-            _titre.Zone = new RectangleF(m, y, l, D(26));
-            y += D(26);
-            for (int i = 0; i < _noms.Count; i++)
+            float m = D(24), l = largeur - 2 * m, haut = m + D(26), maxi = Scene == null ? float.MaxValue : Scene.Height - D(24);
+            _titre.Zone = new RectangleF(m, m, l, D(26));
+            float y = Colonne(0, _noms.Count, m, haut, l);
+            if (y + D(16 + 36) + m > maxi && _noms.Count > 3)
             {
-                y += D(8);
-                _noms[i].Zone = new RectangleF(m, y, l, D(20));
-                y += D(22);
-                float h = _textes[i].HauteurPour(l) + D(1);
-                _textes[i].Zone = new RectangleF(m, y, l, h);
-                y += h;
+                // Fenêtre basse et longue liste : deux colonnes, pour que tout reste à l'écran.
+                int moitie = (_noms.Count + 1) / 2;
+                float demi = (l - m) / 2;
+                y = Math.Max(Colonne(0, moitie, m, haut, demi), Colonne(moitie, _noms.Count, 2 * m + demi, haut, demi));
             }
 
             // Fenêtre très basse : le bouton monte à côté du titre, pour que tout reste à l'écran.
-            bool serre = Scene != null && y + D(16 + 36) + m > Scene.Height - D(24);
-            _fermer.ADroite(largeur - m, serre ? m - D(5) : y + D(16));
+            bool serre = y + D(16 + 36) + m > maxi;
+            float yb = serre ? m - D(5) : y + D(16), gauche = _fermer.ADroite(largeur - m, yb);
+            if (_autre != null && serre) _autre.ADroite(gauche - D(8), yb);
+            else if (_autre != null) _autre.AGauche(m, yb);
             return (serre ? y : _fermer.Zone.Bottom) + m;
+        }
+
+        private float Colonne(int de, int a, float x, float y, float l)
+        {
+            for (int i = de; i < a; i++)
+            {
+                y += D(8);
+                _noms[i].Zone = new RectangleF(x, y, l, D(20));
+                y += D(22);
+                float h = _textes[i].HauteurPour(l) + D(1);
+                _textes[i].Zone = new RectangleF(x, y, l, h);
+                y += h;
+            }
+
+            return y;
         }
     }
 
